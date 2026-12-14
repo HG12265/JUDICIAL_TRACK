@@ -1,0 +1,14 @@
+# Environment configuration (never commit real database credentials)
+.env
+.env.*
+!.env.example
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local test logs / temporary artifacts
+*.log
+*.tmp

@@ -1,0 +1,15 @@
+# JUDICIAL TRACK — Web Access Security Rules (Apache 2.4+)
+# Preserve public access to index.php, login.php, and assets/
+# Explicitly block web access to sensitive configuration, SQL, scripts, tests, docs, and hidden files.
+
+Options -Indexes
+
+<FilesMatch "^\.(env|env\..*|git.*|htaccess)$">
+    Require all denied
+</FilesMatch>
+
+<FilesMatch "\.(sql|md|log|sh|bak)$">
+    Require all denied
+</FilesMatch>
+
+RedirectMatch 403 ^/(config|database|scripts|tests|docs)/.*$

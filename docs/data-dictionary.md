@@ -1,0 +1,177 @@
+# JUDICIAL TRACK — Data Dictionary (Phase 02)
+
+This data dictionary documents all **48 domain tables** and **1 migration metadata table** (`schema_migrations`) defined across `database/migrations/001` through `008`.
+
+---
+
+## 1. Migration Metadata
+
+| Table | Purpose |
+|---|---|
+| `schema_migrations` | Records applied SQL migration filenames, SHA-256 checksums, and UTC timestamps to prevent duplicate or altered re-execution. |
+
+---
+
+## 2. Organisation Hierarchy (5 Tables)
+
+### `courts`
+Represents up to 33 configurable courts under Salem District Judiciary without hardcoding official names prior to supply.
+- **PK:** `court_id` (`SMALLSERIAL`)
+- **Columns:** `court_code` (`VARCHAR(30)`, UNIQUE, NOT NULL), `court_name` (`VARCHAR(150)`, UNIQUE, NOT NULL), `court_category` (`VARCHAR(50)`, NOT NULL), `display_order` (`SMALLINT`, CHECK 1..100, NOT NULL), `is_active` (`BOOLEAN`), `created_at`, `updated_at` (`TIMESTAMPTZ`).
+
+### `section_types`
+Catalogs canonical section roles (`COMMON_FILING`, `SEALING`, `SCRUTINY`, `BENCH_CLERK`, `COPY`, `STENO`, `MISCELLANEOUS`, `COURT_HALL`, `RECORD_SECTION`, `STORE_ROOM`).
+- **PK:** `section_type_id` (`SMALLSERIAL`)
+- **Columns:** `type_code` (`VARCHAR(50)`, UNIQUE), `type_name` (`VARCHAR(100)`, UNIQUE), `scope_level` (`DISTRICT` | `COURT`), `is_central_hub` (`BOOLEAN`), `description` (`TEXT`), `is_active` (`BOOLEAN`).
+
+### `sections`
+Stores the single district-level Common Filing Section (`court_id IS NULL`, `scope_level = 'DISTRICT'`) and court-specific sections (`court_id IS NOT NULL`, `scope_level = 'COURT'`).
+- **PK:** `section_id` (`BIGSERIAL`)
+- **Generated Column:** `scope_court_key` (`COALESCE(court_id::TEXT, 'DISTRICT')`) used in composite foreign keys to avoid `MATCH SIMPLE` NULL-bypass defects.
+- **Unique Indexes:** `uq_sections_single_district_type` enforces a single district-level Common Filing Section; `uq_sections_court_name` prevents duplicate section names per court.
+
+### `section_sub_units`
+Supports configurable section sub-disciplines (such as Steno Section specializations: Civil — Judgement, Crime — Questioning, Crime — Judgement).
+- **PK:** `sub_unit_id` (`BIGSERIAL`), **FK:** `section_id -> sections(section_id)`.
+
+### `section_tables`
+Represents physical work tables inside sections, bound strictly to `(section_id, scope_court_key)`.
+- **PK:** `table_id` (`BIGSERIAL`), **FKs:** `(section_id, scope_court_key) -> sections`, `(sub_unit_id, section_id) -> section_sub_units`.
+
+---
+
+## 3. Staff, Authentication & RBAC (7 Tables)
+
+### `staff`
+Master employee directory.
+- **PK:** `staff_id` (`BIGSERIAL`), **Unique:** `employee_code`, `official_email`.
+
+### `users`
+Individual authentication credentials (one-to-one with `staff`). Stores salted password hashes (`length >= 60`), never plaintext passwords.
+- **PK:** `user_id` (`BIGSERIAL`), **FK:** `staff_id -> staff(staff_id)` (UNIQUE, `ON DELETE RESTRICT`).
+
+### `roles`
+Defines hierarchical access roles (`SUPER_ADMIN`, `COURT_ADMIN`, `SECTION_STAFF`, `TABLE_STAFF`, `COMMON_FILING_STAFF`) and their permitted `scope_type`.
+- **PK:** `role_id` (`SMALLSERIAL`), **Unique:** `role_code`, `(role_id, scope_type)`.
+
+### `permissions`
+Atomic capability codes grouped across the 9 core functional modules.
+- **PK:** `permission_id` (`SMALLSERIAL`), **Unique:** `permission_code`.
+
+### `role_permissions`
+Junction table mapping roles to permissions.
+- **PK:** `(role_id, permission_id)`.
+
+### `user_assignments`
+Binds users to authorised organisational scopes (`DISTRICT`, `COURT`, `SECTION`, `TABLE`, `COMMON_FILING`). Composite FKs prevent assigning a user to a section or table from an unrelated court or mismatching `role.scope_type`.
+- **PK:** `assignment_id` (`BIGSERIAL`).
+
+### `login_history`
+Records authentication attempts (`SUCCESS`, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `ACCOUNT_INACTIVE`, `LOGOUT`), source IP (`INET`), and timestamps.
+- **PK:** `login_event_id` (`BIGSERIAL`).
+
+---
+
+## 4. Tracked Entities, Cases, Bundles, Documents & QR Registry (11 Tables)
+
+### `tracked_entities`
+Relational supertype assigning a unique `tracked_entity_id` and immutable `entity_kind` (`CASE_BUNDLE`, `DOCUMENT`, `DOCUMENT_COPY`, `CASE_PROPERTY`, `STORAGE_LOCATION`). Eliminates unenforced polymorphic foreign keys.
+- **PK:** `tracked_entity_id` (`BIGSERIAL`), **Unique:** `(tracked_entity_id, entity_kind)`.
+
+### `case_statuses`
+Reference lifecycle statuses (`TEMP_REGISTERED` through `DESTROYED_CERTIFIED`).
+
+### `cases`
+Immutable internal case identity (`case_id`) preserving `temporary_case_number` (Common Filing) and scoped `permanent_case_number` (Scrutiny).
+- **Unique Index:** `uq_cases_original_court_perm_number` on `(original_court_id, permanent_case_number)` allows permanent numbers to remain unchanged across inter-court transfers while avoiding cross-court collisions.
+- **Protection:** `BEFORE DELETE` trigger blocks deletion.
+
+### `case_bundles`
+Physical case bundle volumes linked to `cases` (`UNIQUE (case_id, volume_number)`) and `tracked_entities` (`CASE_BUNDLE`). Tracks last verified custody and storage summary.
+- **Protection:** `BEFORE DELETE` trigger blocks deletion.
+
+### `document_types`
+Reference classification of judicial documents (`PLAINT_PETITION`, `NOTES_PAPER`, `ORDER_JUDGEMENT`, etc.).
+
+### `documents`
+Individual physical documents inside a bundle, bound by `(bundle_id, case_id) -> case_bundles` so a document cannot reference a mismatched bundle and case. Supports independent detachment/custody tracking via `physical_presence_status` and `tracked_entities` (`DOCUMENT`).
+- **Protection:** `BEFORE DELETE` trigger blocks deletion.
+
+### `document_copies`
+Physical document copies prepared by Copy Section, referencing `original_document_id` and holding their own distinct `tracked_entity_id` (`DOCUMENT_COPY`) so original QR identities are never reused.
+
+### `document_index_versions` & `document_index_entries`
+Versioned index snapshots per bundle (`uq_doc_index_single_current` ensures one active index version while preserving historical index revisions).
+
+### `qr_codes`
+Stores opaque unique QR tokens (`qr_token`, `length >= 16`, no confidential case content encoded) linked to `tracked_entities`. Partial unique index `uq_qr_codes_active_entity` allows at most one `ACTIVE` QR token per entity while retaining superseded/revoked history.
+
+### `qr_print_history`
+Audit trail of initial QR label prints and authorised reprints (`UNIQUE (qr_id, print_sequence)`).
+
+---
+
+## 5. Tracking, Movements, Custody & Transfers (7 Tables)
+
+### `movement_statuses` & `movement_purposes`
+Reference lookup tables for transit states (`IN_TRANSIT`, `DISPATCHED_EXTERNAL`, `RECEIVED`, `RETURNED`, `CANCELLED`) and movement purposes.
+
+### `workflow_rules`
+Configurable routing rules between `section_types` (e.g., `CF_TO_SEALING`, `SEALING_TO_SCRUTINY`, `SCRUTINY_TO_BENCH`, `SCRUTINY_TRANSFER`).
+
+### `movements`
+Dispatch event ledger.
+- **Constraints:** `chk_movements_destination_type` enforces either valid internal relational references (`destination_section_id IS NOT NULL`, `other_destination_text IS NULL`) or non-empty custom `other_destination_text` (`destination_type = 'OTHER'`, internal columns NULL).
+- **Concurrency:** `uq_movements_single_active_per_entity` prevents simultaneous `IN_TRANSIT` / `DISPATCHED_EXTERNAL` movements for the same `tracked_entity_id`.
+- **Protection:** `BEFORE DELETE` trigger prohibits deleting movement history.
+
+### `movement_receipts`
+Separate receipt acknowledgement table (`movement_id` is `UNIQUE`), guaranteeing dispatch never auto-acknowledges receipt and duplicate acknowledgements are blocked at the database level.
+- **Protection:** `BEFORE DELETE` trigger prohibits deleting receipts.
+
+### `custody_history`
+Append-only ledger of verified custody events (`INITIAL_REGISTRATION`, `RECEIPT_ACKNOWLEDGED`, `RETURN_VERIFIED`, `STORAGE_ASSIGNED`, `STORAGE_RETRIEVED`, `INTER_COURT_TRANSFER_ACCEPTED`).
+- **Protection:** `BEFORE UPDATE OR DELETE` trigger enforces strict immutability.
+
+### `court_transfers`
+Permanent inter-court case transfer log (`from_court_id <> to_court_id`, sending & receiving Scrutiny sections, transfer order reference, authorising authority).
+- **Protection:** `BEFORE DELETE` trigger blocks deletion.
+
+---
+
+## 6. Special Judicial Workflows (5 Tables)
+
+| Table | Purpose |
+|---|---|
+| `adr_referrals` | Mediation and Lok Adalat referrals via Bench Clerk tracking initial petition dispatch, settlement hearing bundle dispatch, and return to Bench Clerk (no confidential mediation discussions stored). |
+| `adr_proceedings` | Chronological procedural hearing/outcome milestones linked to `adr_referrals`. |
+| `perusal_requests` | Counsel, party-in-person, and third-party inspection requests (`PENDING` via Bench Clerk/Head Ministerial Staff; `DISPOSED` via Record Section), kept separate from physical custody movements. |
+| `records_requisitions` | Temporary Send for Records requests (`requesting_court_id <> owning_court_id`); tracks dispatch/return without altering `cases.current_court_id`. |
+| `administrative_requests` | PDJ and CJM requests transmitted through Sheristadar (`JUDICIAL_REQUIREMENT`, `ADMINISTRATIVE_REQUIREMENT`, `DAILY_PROCEEDINGS`, `DAY_TO_DAY_PROCEEDINGS`, `DISCIPLINARY_PROCEEDINGS` with computed `is_disciplinary_restricted` flag). |
+
+---
+
+## 7. Physical Inventory, Record Storage & Case Property (8 Tables)
+
+| Table | Purpose |
+|---|---|
+| `storage_rooms` | Physical record rooms and store rooms operated by a section. |
+| `storage_racks` | Numbered racks within a `storage_rooms` unit. |
+| `storage_shelves` | Shelves within a `storage_racks` unit. |
+| `storage_locations` | QR-identifiable shelf positions (`tracked_entity_id` with `entity_kind = 'STORAGE_LOCATION'`). |
+| `storage_assignments` | Bundle placement, retrieval, and relocation history (`uq_storage_assignments_active_bundle` enforces one active `STORED` placement per bundle). |
+| `inventory_checks` | Physical verification audit records (`VERIFIED_PRESENT`, `MISSING`, `MISPLACED`, `DAMAGED`). |
+| `case_properties` | Physical case properties/exhibits with independent QR identity (`CASE_PROPERTY`), seal number/status, custodian, and release/disposal order reference. |
+| `property_movements` | Links `case_properties` to `movements`, recording seal verification at dispatch and receipt. |
+
+---
+
+## 8. Retention, Destruction Governance & Audit Logs (5 Tables)
+
+| Table | Purpose |
+|---|---|
+| `retention_policies` | Configurable retention policies (nullable `retention_years` avoids inventing unconfirmed statutory periods). |
+| `retention_reviews` | Eligibility review records including `legal_hold_flag` and `PRESERVED_PERMANENTLY` / `LEGAL_HOLD` enforcement. |
+| `destruction_approvals` | Approval workflow tracking competent authority name, order reference, and decision status. |
+| `destruction_records` | Execution certificate records guarded by composite FK `(approval_id, approval_status_guard) -> destruction_approvals(approval_id, approval_status)` requiring `APPROVED` status. |
+| `audit_logs` | Immutable JSONB before/after audit log protected against both `UPDATE` and `DELETE` by trigger `trg_audit_logs_immutable`. |
