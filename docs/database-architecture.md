@@ -53,6 +53,9 @@ JUDICIAL TRACK follows a **Three-Tier Web Architecture**:
 - PHP 8.2+ with `pdo_pgsql` and `pgsql` extensions enabled in `php.ini` (`extension=pdo_pgsql`, `extension=pgsql`).
 - PostgreSQL 16+ running locally (default port `5432`).
 
+> **Migration History Note (`009` -> `010`):**
+> `009_phase03_auth_security_indexes.sql` was recorded in existing `judicial_track_dev` and `judicial_track_test` `schema_migrations` tables prior to repository commit. To preserve existing migration history and checksums without alteration while keeping fresh installations reproducible, `010_reconcile_auth_security_indexes.sql` idempotently creates the four authentication/security indexes (`idx_login_history_username_time`, `idx_login_history_ip_time`, `idx_audit_logs_actor_time`, and `uq_user_assignments_active_unique`).
+
 ### Create Databases and Least-Privilege Roles (Run in `psql` or pgAdmin as `postgres`)
 
 ```sql

@@ -1,0 +1,368 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__, 2) . '/includes/bootstrap.php';
+require_once dirname(__DIR__, 2) . '/includes/auth/SessionManager.php';
+require_once dirname(__DIR__, 2) . '/includes/validation/Validator.php';
+require_once dirname(__DIR__, 2) . '/includes/services/AuditService.php';
+require_once dirname(__DIR__, 2) . '/includes/auth/AuthService.php';
+require_once dirname(__DIR__, 2) . '/includes/middleware/AccessControl.php';
+require_once dirname(__DIR__, 2) . '/includes/services/OrganisationService.php';
+require_once dirname(__DIR__, 2) . '/includes/services/UserAdminService.php';
+require_once dirname(__DIR__, 2) . '/includes/layout/AdminLayout.php';
+
+jt_send_security_headers();
+$pdo = jt_db();
+$authUser = AccessControl::requireSuperAdmin($pdo);
+
+$error = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    AccessControl::verifyCsrfOrAbort();
+    $action = (string) ($_POST['action'] ?? '');
+
+    try {
+        if ($action === 'create_user') {
+            UserAdminService::createUserWithAssignment($pdo, $_POST, (int) $authUser['user_id'], jt_client_ip());
+            SessionManager::setFlash('success', 'User account created and initial access assignment recorded.');
+            jt_redirect('/admin/users/index.php');
+        } elseif ($action === 'change_status') {
+            $userId = Validator::validatePositiveInt($_POST['user_id'] ?? null, 'User ID');
+            $targetStatus = (string) ($_POST['target_status'] ?? '');
+            UserAdminService::setUserAccountStatus($pdo, $userId, $targetStatus, (int) $authUser['user_id'], jt_client_ip());
+            SessionManager::setFlash('success', 'User account status updated to ' . $targetStatus . '.');
+            jt_redirect('/admin/users/index.php');
+        } elseif ($action === 'reset_password') {
+            $userId = Validator::validatePositiveInt($_POST['user_id'] ?? null, 'User ID');
+            $newPwd = (string) ($_POST['new_password'] ?? '');
+            $confirmPwd = (string) ($_POST['confirm_password'] ?? '');
+            $requireChange = !isset($_POST['require_change']) || $_POST['require_change'] === '1';
+            UserAdminService::resetUserPassword($pdo, $userId, $newPwd, $confirmPwd, $requireChange, (int) $authUser['user_id'], jt_client_ip());
+            SessionManager::setFlash('success', 'User password reset securely. Account must update password on next login if enforced.');
+            jt_redirect('/admin/users/index.php');
+        }
+    } catch (Throwable $e) {
+        $error = $e instanceof InvalidArgumentException || $e instanceof RuntimeException
+            ? $e->getMessage()
+            : 'Unable to complete user account operation.';
+    }
+}
+
+$search = Validator::cleanString($_GET['search'] ?? '', 100);
+$statusFilter = Validator::cleanString($_GET['status'] ?? '', 30);
+$viewId = isset($_GET['view']) ? (int) $_GET['view'] : 0;
+$resetId = isset($_GET['reset']) ? (int) $_GET['reset'] : 0;
+
+$users = UserAdminService::listUsers($pdo, $search, $statusFilter);
+$unassignedStaff = UserAdminService::listStaffWithoutUser($pdo);
+$roles = UserAdminService::listRolesWithPermissions($pdo);
+$courts = OrganisationService::listCourts($pdo, '', 'active');
+$sections = OrganisationService::listSections($pdo, null, '', 'active', false);
+$tables = OrganisationService::listTables($pdo, null, null, '', 'active');
+
+$viewUser = $viewId > 0 ? UserAdminService::getUser($pdo, $viewId) : null;
+$viewAssignments = $viewUser !== null ? UserAdminService::listAssignments($pdo, (int) $viewUser['user_id']) : [];
+$resetUser = $resetId > 0 ? UserAdminService::getUser($pdo, $resetId) : null;
+
+AdminLayout::begin('User Account Management', 'users', $authUser, [
+    ['label' => 'User Management', 'href' => null],
+    ['label' => 'User Accounts', 'href' => null],
+]);
+?>
+<div class="page-header">
+    <div>
+        <h1 class="page-title">User Account Management</h1>
+        <p class="page-subtitle">
+            Provision individual credentials for registered staff, manage active status, and perform secure password resets.
+        </p>
+    </div>
+    <a class="btn btn-secondary btn-sm" href="/admin/roles/assignments.php">Manage Access Assignments &rarr;</a>
+</div>
+
+<?php if ($error !== ''): ?>
+    <div class="alert alert-error" role="alert"><?= e($error) ?></div>
+<?php endif; ?>
+
+<?php if ($viewUser !== null): ?>
+    <section class="panel" aria-labelledby="user-detail-title">
+        <div class="panel-header">
+            <h2 class="panel-title" id="user-detail-title">
+                User Details: <?= e($viewUser['username']) ?> (<?= e($viewUser['full_name']) ?>)
+            </h2>
+            <a class="btn btn-secondary btn-sm" href="/admin/users/index.php">Close Details</a>
+        </div>
+        <div class="panel-body">
+            <p class="form-help" style="margin-bottom: 14px;">
+                Employee Code: <strong class="mono"><?= e($viewUser['employee_code']) ?></strong> &middot;
+                Status: <strong><?= e($viewUser['account_status']) ?></strong> &middot;
+                Password Change Required: <strong><?= $viewUser['must_change_password'] ? 'Yes' : 'No' ?></strong> &middot;
+                Last Sign-In: <strong class="mono"><?= e($viewUser['last_login_at'] ?? 'Never') ?></strong>
+            </p>
+            <h3 class="panel-title" style="margin-bottom: 10px;">Authorised Assignments</h3>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead><tr><th>Role</th><th>Scope</th><th>Court</th><th>Section</th><th>Work Table</th><th>Status</th></tr></thead>
+                    <tbody>
+                        <?php foreach ($viewAssignments as $a): ?>
+                            <tr>
+                                <td><?= e($a['role_name']) ?></td>
+                                <td><span class="badge badge-navy"><?= e($a['assignment_scope']) ?></span></td>
+                                <td><?= e($a['court_name'] ?? 'District') ?></td>
+                                <td><?= e($a['section_name'] ?? '—') ?></td>
+                                <td><?= e($a['table_name'] ?? '—') ?></td>
+                                <td><span class="badge <?= $a['is_active'] ? 'badge-active' : 'badge-inactive' ?>"><?= $a['is_active'] ? 'Active' : 'Inactive' ?></span></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+<?php endif; ?>
+
+<?php if ($resetUser !== null): ?>
+    <section class="panel" aria-labelledby="reset-pwd-title">
+        <div class="panel-header">
+            <h2 class="panel-title" id="reset-pwd-title">
+                Administrative Password Reset: <?= e($resetUser['username']) ?> (<?= e($resetUser['full_name']) ?>)
+            </h2>
+            <a class="btn btn-secondary btn-sm" href="/admin/users/index.php">Cancel Reset</a>
+        </div>
+        <div class="panel-body">
+            <form method="post" action="/admin/users/index.php" class="form-grid">
+                <?= SessionManager::csrfField() ?>
+                <input type="hidden" name="action" value="reset_password">
+                <input type="hidden" name="user_id" value="<?= e($resetUser['user_id']) ?>">
+
+                <div class="form-field">
+                    <label class="form-label" for="reset_new_password">New Temporary Password <span class="form-required">*</span></label>
+                    <div class="password-input-wrap">
+                        <input class="form-input" type="password" id="reset_new_password" name="new_password" minlength="10" maxlength="128" required>
+                        <button type="button" class="password-toggle-btn" data-password-toggle="reset_new_password">Show</button>
+                    </div>
+                    <span class="form-help">Min 10 chars with upper, lower, digit, and special character.</span>
+                </div>
+
+                <div class="form-field">
+                    <label class="form-label" for="reset_confirm_password">Confirm Password <span class="form-required">*</span></label>
+                    <div class="password-input-wrap">
+                        <input class="form-input" type="password" id="reset_confirm_password" name="confirm_password" minlength="10" maxlength="128" required>
+                        <button type="button" class="password-toggle-btn" data-password-toggle="reset_confirm_password">Show</button>
+                    </div>
+                </div>
+
+                <div class="form-field-full">
+                    <label>
+                        <input type="checkbox" name="require_change" value="1" checked>
+                        Require user to change password on next sign-in
+                    </label>
+                </div>
+
+                <div class="form-field-full">
+                    <button type="submit" class="btn btn-primary">Reset Password Securely</button>
+                </div>
+            </form>
+        </div>
+    </section>
+<?php endif; ?>
+
+<section class="panel" aria-labelledby="create-user-title">
+    <div class="panel-header">
+        <h2 class="panel-title" id="create-user-title">Create User Account &amp; Initial Assignment</h2>
+    </div>
+    <div class="panel-body">
+        <?php if (count($unassignedStaff) === 0): ?>
+            <div class="alert alert-warning">
+                All active staff members already have individual user accounts. Register new employees in
+                <a href="/admin/staff/index.php"><strong>Staff Management</strong></a> first.
+            </div>
+        <?php else: ?>
+            <form method="post" action="/admin/users/index.php" class="form-grid" data-dependent-hierarchy>
+                <?= SessionManager::csrfField() ?>
+                <input type="hidden" name="action" value="create_user">
+
+                <div class="form-field">
+                    <label class="form-label" for="staff_id">Staff Member <span class="form-required">*</span></label>
+                    <select class="form-select" id="staff_id" name="staff_id" required>
+                        <option value="">Select Registered Staff Member</option>
+                        <?php foreach ($unassignedStaff as $st): ?>
+                            <option value="<?= e($st['staff_id']) ?>">
+                                <?= e($st['full_name']) ?> (<?= e($st['employee_code']) ?> &mdash; <?= e($st['designation']) ?>)
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+
+                <div class="form-field">
+                    <label class="form-label" for="username">Username <span class="form-required">*</span></label>
+                    <input class="form-input" type="text" id="username" name="username" maxlength="80" required placeholder="e.g. bench.clerk01">
+                </div>
+
+                <div class="form-field">
+                    <label class="form-label" for="create_password">Initial Password <span class="form-required">*</span></label>
+                    <div class="password-input-wrap">
+                        <input class="form-input" type="password" id="create_password" name="password" minlength="10" maxlength="128" required>
+                        <button type="button" class="password-toggle-btn" data-password-toggle="create_password">Show</button>
+                    </div>
+                    <span class="form-help">Min 10 chars with uppercase, lowercase, digit, and special character.</span>
+                </div>
+
+                <div class="form-field">
+                    <label class="form-label" for="create_confirm_password">Confirm Initial Password <span class="form-required">*</span></label>
+                    <div class="password-input-wrap">
+                        <input class="form-input" type="password" id="create_confirm_password" name="confirm_password" minlength="10" maxlength="128" required>
+                        <button type="button" class="password-toggle-btn" data-password-toggle="create_confirm_password">Show</button>
+                    </div>
+                </div>
+
+                <div class="form-field">
+                    <label class="form-label" for="role_id">Authorised Role <span class="form-required">*</span></label>
+                    <select class="form-select" id="role_id" name="role_id" data-role-select required>
+                        <option value="">Select Role</option>
+                        <?php foreach ($roles as $r): ?>
+                            <option value="<?= e($r['role_id']) ?>" data-scope-type="<?= e($r['scope_type']) ?>">
+                                <?= e($r['role_name']) ?> (<?= e($r['scope_type']) ?>)
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+
+                <div class="form-field" data-scope-wrap="court" hidden>
+                    <label class="form-label" for="court_id">Assigned Court</label>
+                    <select class="form-select" id="court_id" name="court_id" data-court-select>
+                        <option value="">Select Court</option>
+                        <?php foreach ($courts as $c): ?>
+                            <option value="<?= e($c['court_id']) ?>"><?= e($c['court_name']) ?> (<?= e($c['court_code']) ?>)</option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+
+                <div class="form-field" data-scope-wrap="section" hidden>
+                    <label class="form-label" for="section_id">Assigned Section</label>
+                    <select class="form-select" id="section_id" name="section_id" data-section-select>
+                        <option value="">Select Section</option>
+                        <?php foreach ($sections as $sec): ?>
+                            <option value="<?= e($sec['section_id']) ?>" data-court-id="<?= e($sec['court_id'] ?? '') ?>">
+                                <?= e($sec['section_name']) ?> (<?= e($sec['section_code']) ?>)
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+
+                <div class="form-field" data-scope-wrap="table" hidden>
+                    <label class="form-label" for="table_id">Assigned Physical Work Table</label>
+                    <select class="form-select" id="table_id" name="table_id" data-table-select>
+                        <option value="">Select Physical Work Table</option>
+                        <?php foreach ($tables as $tbl): ?>
+                            <option value="<?= e($tbl['table_id']) ?>" data-section-id="<?= e($tbl['section_id']) ?>">
+                                <?= e($tbl['table_name']) ?> (<?= e($tbl['table_code']) ?>)
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+
+                <div class="form-field-full" data-scope-wrap="common-filing-note" hidden>
+                    <div class="alert alert-warning" style="margin-bottom: 0;">
+                        Common Filing Staff will be scoped to the single district-level Common Filing Section.
+                    </div>
+                </div>
+
+                <div class="form-field-full">
+                    <label>
+                        <input type="checkbox" name="must_change_password" value="1" checked>
+                        Require password change on first login
+                    </label>
+                </div>
+
+                <div class="form-field-full">
+                    <button type="submit" class="btn btn-primary">Create User Account</button>
+                </div>
+            </form>
+        <?php endif; ?>
+    </div>
+</section>
+
+<section class="panel" aria-labelledby="users-list-title">
+    <div class="panel-header">
+        <h2 class="panel-title" id="users-list-title">User Accounts (<?= e(count($users)) ?>)</h2>
+    </div>
+    <div class="panel-body">
+        <form method="get" action="/admin/users/index.php" class="filter-bar">
+            <div class="form-field">
+                <label class="form-label" for="search">Search</label>
+                <input class="form-input" type="text" id="search" name="search" value="<?= e($search) ?>" placeholder="Username, staff name, or employee code...">
+            </div>
+            <div class="form-field">
+                <label class="form-label" for="status">Account Status</label>
+                <select class="form-select" id="status" name="status">
+                    <option value="">All Statuses</option>
+                    <?php foreach (['ACTIVE', 'PENDING_ACTIVATION', 'LOCKED', 'SUSPENDED', 'DEACTIVATED'] as $stOpt): ?>
+                        <option value="<?= e($stOpt) ?>" <?= $statusFilter === $stOpt ? 'selected' : '' ?>><?= e($stOpt) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="table-actions">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a class="btn btn-secondary" href="/admin/users/index.php">Reset</a>
+            </div>
+        </form>
+
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Username</th>
+                        <th>Staff Member</th>
+                        <th>Active Roles &amp; Scope</th>
+                        <th>Status</th>
+                        <th>Last Login</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($users as $u): ?>
+                        <tr>
+                            <td class="mono"><strong><?= e($u['username']) ?></strong></td>
+                            <td>
+                                <?= e($u['full_name']) ?>
+                                <div class="form-help mono"><?= e($u['employee_code']) ?> &middot; <?= e($u['designation']) ?></div>
+                            </td>
+                            <td><?= e($u['active_roles_summary']) ?></td>
+                            <td>
+                                <?php $badgeClass = $u['account_status'] === 'ACTIVE' ? 'badge-active' : ($u['account_status'] === 'DEACTIVATED' ? 'badge-deactivated' : 'badge-warning'); ?>
+                                <span class="badge <?= e($badgeClass) ?>"><?= e($u['account_status']) ?></span>
+                            </td>
+                            <td class="mono"><?= e($u['last_login_at'] ? substr((string) $u['last_login_at'], 0, 19) : 'Never') ?></td>
+                            <td>
+                                <div class="table-actions">
+                                    <a class="btn btn-secondary btn-sm" href="/admin/users/index.php?view=<?= e($u['user_id']) ?>">Details</a>
+                                    <a class="btn btn-secondary btn-sm" href="/admin/users/index.php?reset=<?= e($u['user_id']) ?>">Reset Password</a>
+                                    <?php if ($u['account_status'] === 'ACTIVE'): ?>
+                                        <form method="post" action="/admin/users/index.php"
+                                              data-confirm="<?= e('Deactivate user account ' . $u['username'] . '? Active sessions will be blocked immediately.') ?>">
+                                            <?= SessionManager::csrfField() ?>
+                                            <input type="hidden" name="action" value="change_status">
+                                            <input type="hidden" name="user_id" value="<?= e($u['user_id']) ?>">
+                                            <input type="hidden" name="target_status" value="DEACTIVATED">
+                                            <button type="submit" class="btn btn-danger-outline btn-sm">Deactivate</button>
+                                        </form>
+                                    <?php else: ?>
+                                        <form method="post" action="/admin/users/index.php"
+                                              data-confirm="<?= e('Activate user account ' . $u['username'] . '?') ?>">
+                                            <?= SessionManager::csrfField() ?>
+                                            <input type="hidden" name="action" value="change_status">
+                                            <input type="hidden" name="user_id" value="<?= e($u['user_id']) ?>">
+                                            <input type="hidden" name="target_status" value="ACTIVE">
+                                            <button type="submit" class="btn btn-primary btn-sm">Activate</button>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+<?php
+AdminLayout::end();

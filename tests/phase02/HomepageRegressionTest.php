@@ -91,19 +91,22 @@ final class HomepageRegressionRunner
         );
 
         $this->assertTrue(
-            str_contains($loginHtml, 'Authentication is not implemented in Phase 01')
+            str_contains($loginHtml, 'Staff Portal Sign In')
+            && str_contains($loginHtml, 'Authorised Personnel Only')
+            && str_contains($loginHtml, 'name="csrf_token"')
             && str_contains($loginHtml, 'href="index.php"'),
-            'Test 22c: login.php Phase 01 placeholder remains intact'
+            'Test 22c: login.php renders functional Staff Login portal with home link and CSRF protection'
         );
 
-        // Verify .htaccess security rules and config placeholder protections
+        // Verify .htaccess security rules, router.php protection, and config placeholder protections
         $htaccess = file_get_contents($this->root . DIRECTORY_SEPARATOR . '.htaccess') ?: '';
         $envExample = file_get_contents($this->root . DIRECTORY_SEPARATOR . '.env.example') ?: '';
         $this->assertTrue(
-            str_contains($htaccess, 'RedirectMatch 403 ^/(config|database|scripts|tests|docs)/.*$')
+            str_contains($htaccess, 'RedirectMatch 403 ^/(config|database|includes|scripts|tests|docs)/.*$')
+            && is_file($this->root . DIRECTORY_SEPARATOR . 'router.php')
             && str_contains($envExample, 'CHANGE_ME_DEV_PASSWORD')
             && str_contains($envExample, 'CHANGE_ME_TEST_PASSWORD'),
-            'Test 22d: Sensitive routes blocked in .htaccess and .env.example contains placeholders only'
+            'Test 22d: Sensitive routes blocked in .htaccess and router.php, and .env.example contains placeholders only'
         );
 
         echo sprintf('Summary: %d passed, %d failed', $this->passed, $this->failed) . PHP_EOL;

@@ -63,11 +63,11 @@ Junction table mapping roles to permissions.
 - **PK:** `(role_id, permission_id)`.
 
 ### `user_assignments`
-Binds users to authorised organisational scopes (`DISTRICT`, `COURT`, `SECTION`, `TABLE`, `COMMON_FILING`). Composite FKs prevent assigning a user to a section or table from an unrelated court or mismatching `role.scope_type`.
+Binds users to authorised organisational scopes (`DISTRICT`, `COURT`, `SECTION`, `TABLE`, `COMMON_FILING`). Composite FKs prevent assigning a user to a section or table from an unrelated court or mismatching `role.scope_type`. Partial unique index `uq_user_assignments_active_unique` prevents duplicate active assignments for the same user, role, and target scope.
 - **PK:** `assignment_id` (`BIGSERIAL`).
 
 ### `login_history`
-Records authentication attempts (`SUCCESS`, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `ACCOUNT_INACTIVE`, `LOGOUT`), source IP (`INET`), and timestamps.
+Records authentication attempts (`SUCCESS`, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `ACCOUNT_INACTIVE`, `LOGOUT`), source IP (`INET`), and timestamps. Indexed by `(attempted_username, occurred_at DESC)` (`idx_login_history_username_time`) and `(source_ip, occurred_at DESC)` (`idx_login_history_ip_time`) for rate-limiting checks.
 - **PK:** `login_event_id` (`BIGSERIAL`).
 
 ---
@@ -174,4 +174,4 @@ Permanent inter-court case transfer log (`from_court_id <> to_court_id`, sending
 | `retention_reviews` | Eligibility review records including `legal_hold_flag` and `PRESERVED_PERMANENTLY` / `LEGAL_HOLD` enforcement. |
 | `destruction_approvals` | Approval workflow tracking competent authority name, order reference, and decision status. |
 | `destruction_records` | Execution certificate records guarded by composite FK `(approval_id, approval_status_guard) -> destruction_approvals(approval_id, approval_status)` requiring `APPROVED` status. |
-| `audit_logs` | Immutable JSONB before/after audit log protected against both `UPDATE` and `DELETE` by trigger `trg_audit_logs_immutable`. |
+| `audit_logs` | Immutable JSONB before/after audit log protected against both `UPDATE` and `DELETE` by trigger `trg_audit_logs_immutable`, with partial index `idx_audit_logs_actor_time` on `(actor_user_id, occurred_at DESC)`. |

@@ -1,0 +1,820 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * JUDICIAL TRACK — Organisation Management Service
+ * Manages Courts, Court Sections, Physical Work Tables, and the Single District Common Filing Section.
+ */
+
+if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string) $_SERVER['SCRIPT_FILENAME']) === __FILE__) {
+    http_response_code(403);
+    exit('Access denied.');
+}
+
+final class OrganisationService
+{
+    public const MAX_COURTS = 33;
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public static function listCourts(PDO $pdo, string $search = '', string $status = ''): array
+    {
+        $where = [];
+        $params = [];
+
+        if ($search !== '') {
+            $where[] = '(c.court_code ILIKE :search OR c.court_name ILIKE :search OR c.court_category ILIKE :search)';
+            $params[':search'] = '%' . $search . '%';
+        }
+        if ($status === 'active') {
+            $where[] = 'c.is_active = TRUE';
+        } elseif ($status === 'inactive') {
+            $where[] = 'c.is_active = FALSE';
+        }
+
+        $whereSql = count($where) > 0 ? 'WHERE ' . implode(' AND ', $where) : '';
+
+        $stmt = $pdo->prepare(
+            "SELECT c.court_id, c.court_code, c.court_name, c.court_category, c.display_order,
+                    c.is_active, c.created_at, c.updated_at,
+                    COUNT(DISTINCT s.section_id) AS section_count,
+                    COUNT(DISTINCT st.table_id) AS table_count,
+                    COUNT(DISTINCT ua.assignment_id) FILTER (WHERE ua.is_active = TRUE) AS active_assignments
+             FROM courts c
+             LEFT JOIN sections s ON s.court_id = c.court_id
+             LEFT JOIN section_tables st ON st.court_id = c.court_id
+             LEFT JOIN user_assignments ua ON ua.court_id = c.court_id
+             $whereSql
+             GROUP BY c.court_id
+             ORDER BY c.display_order ASC, c.court_name ASC"
+        );
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public static function getCourt(PDO $pdo, int $courtId): ?array
+    {
+        $stmt = $pdo->prepare('SELECT * FROM courts WHERE court_id = :id LIMIT 1');
+        $stmt->execute([':id' => $courtId]);
+        $row = $stmt->fetch();
+        return $row !== false ? $row : null;
+    }
+
+    public static function createCourt(PDO $pdo, array $input, int $actorUserId, ?string $ip): int
+    {
+        $courtCode = Validator::validateCode($input['court_code'] ?? '', 'Court Code', 30);
+        $courtName = Validator::requireNonEmpty($input['court_name'] ?? '', 'Court Name', 150);
+        $courtCategory = Validator::validateCode($input['court_category'] ?? 'DISTRICT_COURT', 'Court Category', 50);
+        $displayOrder = Validator::validatePositiveInt($input['display_order'] ?? 1, 'Display Order', 1, 100);
+
+        $pdo->beginTransaction();
+        try {
+            $totalCourts = (int) $pdo->query('SELECT COUNT(*) FROM courts')->fetchColumn();
+            if ($totalCourts >= self::MAX_COURTS) {
+                throw new RuntimeException(sprintf('Maximum configured court limit (%d) reached.', self::MAX_COURTS));
+            }
+
+            $dup = $pdo->prepare('SELECT 1 FROM courts WHERE court_code = :code OR LOWER(court_name) = LOWER(:name) LIMIT 1');
+            $dup->execute([':code' => $courtCode, ':name' => $courtName]);
+            if ($dup->fetchColumn() !== false) {
+                throw new RuntimeException('A court with this code or name already exists.');
+            }
+
+            $stmt = $pdo->prepare(
+                'INSERT INTO courts (court_code, court_name, court_category, display_order, is_active)
+                 VALUES (:code, :name, :cat, :ord, TRUE)
+                 RETURNING court_id'
+            );
+            $stmt->execute([
+                ':code' => $courtCode,
+                ':name' => $courtName,
+                ':cat'  => $courtCategory,
+                ':ord'  => $displayOrder,
+            ]);
+            $courtId = (int) $stmt->fetchColumn();
+
+            AuditService::log(
+                $pdo,
+                $actorUserId,
+                'ORGANISATION',
+                'COURT_CREATED',
+                'courts',
+                (string) $courtId,
+                null,
+                [
+                    'scope'      => 'COURT:' . $courtCode,
+                    'court_code' => $courtCode,
+                    'court_name' => $courtName,
+                    'result'     => 'SUCCESS',
+                ],
+                $ip
+            );
+
+            $pdo->commit();
+            return $courtId;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public static function updateCourt(PDO $pdo, int $courtId, array $input, int $actorUserId, ?string $ip): void
+    {
+        $courtCode = Validator::validateCode($input['court_code'] ?? '', 'Court Code', 30);
+        $courtName = Validator::requireNonEmpty($input['court_name'] ?? '', 'Court Name', 150);
+        $courtCategory = Validator::validateCode($input['court_category'] ?? 'DISTRICT_COURT', 'Court Category', 50);
+        $displayOrder = Validator::validatePositiveInt($input['display_order'] ?? 1, 'Display Order', 1, 100);
+
+        $pdo->beginTransaction();
+        try {
+            $before = self::getCourt($pdo, $courtId);
+            if ($before === null) {
+                throw new RuntimeException('Selected court does not exist.');
+            }
+
+            $dup = $pdo->prepare(
+                'SELECT 1 FROM courts
+                 WHERE (court_code = :code OR LOWER(court_name) = LOWER(:name))
+                   AND court_id <> :id
+                 LIMIT 1'
+            );
+            $dup->execute([':code' => $courtCode, ':name' => $courtName, ':id' => $courtId]);
+            if ($dup->fetchColumn() !== false) {
+                throw new RuntimeException('Another court with this code or name already exists.');
+            }
+
+            $pdo->prepare(
+                'UPDATE courts
+                 SET court_code = :code, court_name = :name, court_category = :cat, display_order = :ord
+                 WHERE court_id = :id'
+            )->execute([
+                ':code' => $courtCode,
+                ':name' => $courtName,
+                ':cat'  => $courtCategory,
+                ':ord'  => $displayOrder,
+                ':id'   => $courtId,
+            ]);
+
+            AuditService::log(
+                $pdo,
+                $actorUserId,
+                'ORGANISATION',
+                'COURT_UPDATED',
+                'courts',
+                (string) $courtId,
+                [
+                    'court_code'     => $before['court_code'],
+                    'court_name'     => $before['court_name'],
+                    'court_category' => $before['court_category'],
+                    'display_order'  => $before['display_order'],
+                ],
+                [
+                    'scope'          => 'COURT:' . $courtCode,
+                    'court_code'     => $courtCode,
+                    'court_name'     => $courtName,
+                    'court_category' => $courtCategory,
+                    'display_order'  => $displayOrder,
+                    'result'         => 'SUCCESS',
+                ],
+                $ip
+            );
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public static function setCourtActive(PDO $pdo, int $courtId, bool $active, int $actorUserId, ?string $ip): void
+    {
+        $pdo->beginTransaction();
+        try {
+            $before = self::getCourt($pdo, $courtId);
+            if ($before === null) {
+                throw new RuntimeException('Selected court does not exist.');
+            }
+
+            if (!$active) {
+                $activeSec = $pdo->prepare('SELECT COUNT(*) FROM sections WHERE court_id = :id AND is_active = TRUE');
+                $activeSec->execute([':id' => $courtId]);
+                $activeAssign = $pdo->prepare('SELECT COUNT(*) FROM user_assignments WHERE court_id = :id AND is_active = TRUE');
+                $activeAssign->execute([':id' => $courtId]);
+
+                if ((int) $activeSec->fetchColumn() > 0 || (int) $activeAssign->fetchColumn() > 0) {
+                    throw new RuntimeException(
+                        'Cannot deactivate court while active sections or active user assignments exist. Deactivate or reassign them first.'
+                    );
+                }
+            }
+
+            $stmt = $pdo->prepare('UPDATE courts SET is_active = :active WHERE court_id = :id');
+            $stmt->bindValue(':active', $active, PDO::PARAM_BOOL);
+            $stmt->bindValue(':id', $courtId, PDO::PARAM_INT);
+            $stmt->execute();
+
+            AuditService::log(
+                $pdo,
+                $actorUserId,
+                'ORGANISATION',
+                $active ? 'COURT_ACTIVATED' : 'COURT_DEACTIVATED',
+                'courts',
+                (string) $courtId,
+                ['is_active' => (bool) $before['is_active']],
+                ['scope' => 'COURT:' . $before['court_code'], 'is_active' => $active, 'result' => 'SUCCESS'],
+                $ip
+            );
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public static function listCourtSectionTypes(PDO $pdo): array
+    {
+        return $pdo->query(
+            "SELECT section_type_id, type_code, type_name, is_central_hub, description
+             FROM section_types
+             WHERE scope_level = 'COURT' AND is_active = TRUE
+             ORDER BY type_name ASC"
+        )->fetchAll();
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public static function listSections(
+        PDO $pdo,
+        ?int $courtId = null,
+        string $search = '',
+        string $status = '',
+        bool $courtScopedOnly = true
+    ): array {
+        $where = [];
+        $params = [];
+
+        if ($courtScopedOnly) {
+            $where[] = "s.scope_level = 'COURT'";
+        }
+        if ($courtId !== null) {
+            $where[] = 's.court_id = :cid';
+            $params[':cid'] = $courtId;
+        }
+        if ($search !== '') {
+            $where[] = '(s.section_code ILIKE :search OR s.section_name ILIKE :search OR st.type_name ILIKE :search OR COALESCE(c.court_name, \'\') ILIKE :search)';
+            $params[':search'] = '%' . $search . '%';
+        }
+        if ($status === 'active') {
+            $where[] = 's.is_active = TRUE';
+        } elseif ($status === 'inactive') {
+            $where[] = 's.is_active = FALSE';
+        }
+
+        $whereSql = count($where) > 0 ? 'WHERE ' . implode(' AND ', $where) : '';
+
+        $stmt = $pdo->prepare(
+            "SELECT s.section_id, s.section_type_id, s.court_id, s.section_code, s.section_name,
+                    s.scope_level, s.is_active, s.created_at, s.updated_at,
+                    st.type_code, st.type_name,
+                    c.court_code, c.court_name,
+                    COUNT(DISTINCT tbl.table_id) AS table_count,
+                    COUNT(DISTINCT ua.assignment_id) FILTER (WHERE ua.is_active = TRUE) AS active_assignments
+             FROM sections s
+             JOIN section_types st ON st.section_type_id = s.section_type_id
+             LEFT JOIN courts c ON c.court_id = s.court_id
+             LEFT JOIN section_tables tbl ON tbl.section_id = s.section_id
+             LEFT JOIN user_assignments ua ON ua.section_id = s.section_id
+             $whereSql
+             GROUP BY s.section_id, st.type_code, st.type_name, c.court_code, c.court_name, c.display_order
+             ORDER BY COALESCE(c.display_order, 0) ASC, s.section_name ASC"
+        );
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public static function getSection(PDO $pdo, int $sectionId): ?array
+    {
+        $stmt = $pdo->prepare(
+            'SELECT s.*, st.type_code, st.type_name, c.court_code, c.court_name
+             FROM sections s
+             JOIN section_types st ON st.section_type_id = s.section_type_id
+             LEFT JOIN courts c ON c.court_id = s.court_id
+             WHERE s.section_id = :id
+             LIMIT 1'
+        );
+        $stmt->execute([':id' => $sectionId]);
+        $row = $stmt->fetch();
+        return $row !== false ? $row : null;
+    }
+
+    public static function createSection(PDO $pdo, array $input, int $actorUserId, ?string $ip): int
+    {
+        $courtId = Validator::validatePositiveInt($input['court_id'] ?? null, 'Court');
+        $sectionTypeId = Validator::validatePositiveInt($input['section_type_id'] ?? null, 'Section Type');
+        $sectionCode = Validator::validateCode($input['section_code'] ?? '', 'Section Code', 50);
+        $sectionName = Validator::requireNonEmpty($input['section_name'] ?? '', 'Section Name', 120);
+
+        $pdo->beginTransaction();
+        try {
+            $court = self::getCourt($pdo, $courtId);
+            if ($court === null) {
+                throw new RuntimeException('Selected court does not exist.');
+            }
+
+            $typeStmt = $pdo->prepare(
+                "SELECT section_type_id, type_code, scope_level FROM section_types WHERE section_type_id = :tid AND is_active = TRUE LIMIT 1"
+            );
+            $typeStmt->execute([':tid' => $sectionTypeId]);
+            $typeRow = $typeStmt->fetch();
+            if ($typeRow === false || $typeRow['scope_level'] !== 'COURT') {
+                throw new RuntimeException('Invalid section type for a court-specific section. Common Filing Section cannot be duplicated under courts.');
+            }
+
+            $dup = $pdo->prepare(
+                'SELECT 1 FROM sections
+                 WHERE section_code = :code
+                    OR (court_id = :cid AND LOWER(section_name) = LOWER(:name))
+                 LIMIT 1'
+            );
+            $dup->execute([':code' => $sectionCode, ':cid' => $courtId, ':name' => $sectionName]);
+            if ($dup->fetchColumn() !== false) {
+                throw new RuntimeException('A section with this code or name already exists in the selected court.');
+            }
+
+            $stmt = $pdo->prepare(
+                "INSERT INTO sections (section_type_id, court_id, section_code, section_name, scope_level, is_active)
+                 VALUES (:tid, :cid, :code, :name, 'COURT', TRUE)
+                 RETURNING section_id"
+            );
+            $stmt->execute([
+                ':tid'  => $sectionTypeId,
+                ':cid'  => $courtId,
+                ':code' => $sectionCode,
+                ':name' => $sectionName,
+            ]);
+            $sectionId = (int) $stmt->fetchColumn();
+
+            AuditService::log(
+                $pdo,
+                $actorUserId,
+                'ORGANISATION',
+                'SECTION_CREATED',
+                'sections',
+                (string) $sectionId,
+                null,
+                [
+                    'scope'        => 'COURT:' . $court['court_code'] . '/SECTION:' . $sectionCode,
+                    'section_code' => $sectionCode,
+                    'section_name' => $sectionName,
+                    'type_code'    => $typeRow['type_code'],
+                    'result'       => 'SUCCESS',
+                ],
+                $ip
+            );
+
+            $pdo->commit();
+            return $sectionId;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public static function updateSection(PDO $pdo, int $sectionId, array $input, int $actorUserId, ?string $ip): void
+    {
+        $sectionTypeId = Validator::validatePositiveInt($input['section_type_id'] ?? null, 'Section Type');
+        $sectionCode = Validator::validateCode($input['section_code'] ?? '', 'Section Code', 50);
+        $sectionName = Validator::requireNonEmpty($input['section_name'] ?? '', 'Section Name', 120);
+
+        $pdo->beginTransaction();
+        try {
+            $before = self::getSection($pdo, $sectionId);
+            if ($before === null || $before['scope_level'] !== 'COURT') {
+                throw new RuntimeException('Selected court section was not found.');
+            }
+
+            $typeStmt = $pdo->prepare(
+                "SELECT section_type_id, scope_level FROM section_types WHERE section_type_id = :tid AND is_active = TRUE LIMIT 1"
+            );
+            $typeStmt->execute([':tid' => $sectionTypeId]);
+            $typeRow = $typeStmt->fetch();
+            if ($typeRow === false || $typeRow['scope_level'] !== 'COURT') {
+                throw new RuntimeException('Selected section type is invalid for court sections.');
+            }
+
+            $dup = $pdo->prepare(
+                'SELECT 1 FROM sections
+                 WHERE (section_code = :code OR (court_id = :cid AND LOWER(section_name) = LOWER(:name)))
+                   AND section_id <> :sid
+                 LIMIT 1'
+            );
+            $dup->execute([
+                ':code' => $sectionCode,
+                ':cid'  => (int) $before['court_id'],
+                ':name' => $sectionName,
+                ':sid'  => $sectionId,
+            ]);
+            if ($dup->fetchColumn() !== false) {
+                throw new RuntimeException('Another section already uses that code or name in this court.');
+            }
+
+            $pdo->prepare(
+                'UPDATE sections
+                 SET section_type_id = :tid, section_code = :code, section_name = :name
+                 WHERE section_id = :sid'
+            )->execute([
+                ':tid'  => $sectionTypeId,
+                ':code' => $sectionCode,
+                ':name' => $sectionName,
+                ':sid'  => $sectionId,
+            ]);
+
+            AuditService::log(
+                $pdo,
+                $actorUserId,
+                'ORGANISATION',
+                'SECTION_UPDATED',
+                'sections',
+                (string) $sectionId,
+                [
+                    'section_code' => $before['section_code'],
+                    'section_name' => $before['section_name'],
+                ],
+                [
+                    'scope'        => 'COURT:' . $before['court_code'] . '/SECTION:' . $sectionCode,
+                    'section_code' => $sectionCode,
+                    'section_name' => $sectionName,
+                    'result'       => 'SUCCESS',
+                ],
+                $ip
+            );
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public static function setSectionActive(PDO $pdo, int $sectionId, bool $active, int $actorUserId, ?string $ip): void
+    {
+        $pdo->beginTransaction();
+        try {
+            $before = self::getSection($pdo, $sectionId);
+            if ($before === null || $before['scope_level'] !== 'COURT') {
+                throw new RuntimeException('Court section not found.');
+            }
+
+            if (!$active) {
+                $tblStmt = $pdo->prepare('SELECT COUNT(*) FROM section_tables WHERE section_id = :sid AND is_active = TRUE');
+                $tblStmt->execute([':sid' => $sectionId]);
+
+                $assignStmt = $pdo->prepare('SELECT COUNT(*) FROM user_assignments WHERE section_id = :sid AND is_active = TRUE');
+                $assignStmt->execute([':sid' => $sectionId]);
+
+                if ((int) $tblStmt->fetchColumn() > 0 || (int) $assignStmt->fetchColumn() > 0) {
+                    throw new RuntimeException(
+                        'Cannot deactivate section while active physical work tables or active user assignments remain.'
+                    );
+                }
+            }
+
+            $stmt = $pdo->prepare('UPDATE sections SET is_active = :active WHERE section_id = :sid');
+            $stmt->bindValue(':active', $active, PDO::PARAM_BOOL);
+            $stmt->bindValue(':sid', $sectionId, PDO::PARAM_INT);
+            $stmt->execute();
+
+            AuditService::log(
+                $pdo,
+                $actorUserId,
+                'ORGANISATION',
+                $active ? 'SECTION_ACTIVATED' : 'SECTION_DEACTIVATED',
+                'sections',
+                (string) $sectionId,
+                ['is_active' => (bool) $before['is_active']],
+                ['scope' => 'SECTION:' . $before['section_code'], 'is_active' => $active, 'result' => 'SUCCESS'],
+                $ip
+            );
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public static function listTables(
+        PDO $pdo,
+        ?int $courtId = null,
+        ?int $sectionId = null,
+        string $search = '',
+        string $status = ''
+    ): array {
+        $where = [];
+        $params = [];
+
+        if ($courtId !== null) {
+            $where[] = 'st.court_id = :cid';
+            $params[':cid'] = $courtId;
+        }
+        if ($sectionId !== null) {
+            $where[] = 'st.section_id = :sid';
+            $params[':sid'] = $sectionId;
+        }
+        if ($search !== '') {
+            $where[] = '(st.table_code ILIKE :search OR st.table_name ILIKE :search OR s.section_name ILIKE :search)';
+            $params[':search'] = '%' . $search . '%';
+        }
+        if ($status === 'active') {
+            $where[] = 'st.is_active = TRUE';
+        } elseif ($status === 'inactive') {
+            $where[] = 'st.is_active = FALSE';
+        }
+
+        $whereSql = count($where) > 0 ? 'WHERE ' . implode(' AND ', $where) : '';
+
+        $stmt = $pdo->prepare(
+            "SELECT st.table_id, st.section_id, st.court_id, st.table_code, st.table_name,
+                    st.is_active, st.created_at, st.updated_at,
+                    s.section_code, s.section_name, s.scope_level,
+                    c.court_code, c.court_name,
+                    COUNT(DISTINCT ua.user_id) FILTER (WHERE ua.is_active = TRUE) AS assigned_users
+             FROM section_tables st
+             JOIN sections s ON s.section_id = st.section_id
+             LEFT JOIN courts c ON c.court_id = st.court_id
+             LEFT JOIN user_assignments ua ON ua.table_id = st.table_id
+             $whereSql
+             GROUP BY st.table_id, s.section_code, s.section_name, s.scope_level, c.court_code, c.court_name, c.display_order
+             ORDER BY COALESCE(c.display_order, 0) ASC, s.section_name ASC, st.table_code ASC"
+        );
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public static function getTable(PDO $pdo, int $tableId): ?array
+    {
+        $stmt = $pdo->prepare(
+            'SELECT st.*, s.section_code, s.section_name, s.scope_level, c.court_code, c.court_name
+             FROM section_tables st
+             JOIN sections s ON s.section_id = st.section_id
+             LEFT JOIN courts c ON c.court_id = st.court_id
+             WHERE st.table_id = :tid
+             LIMIT 1'
+        );
+        $stmt->execute([':tid' => $tableId]);
+        $row = $stmt->fetch();
+        return $row !== false ? $row : null;
+    }
+
+    public static function createTable(PDO $pdo, array $input, int $actorUserId, ?string $ip): int
+    {
+        $courtId = Validator::validateOptionalPositiveInt($input['court_id'] ?? null, 'Court');
+        $sectionId = Validator::validatePositiveInt($input['section_id'] ?? null, 'Section');
+        $tableCode = Validator::validateCode($input['table_code'] ?? '', 'Table Code', 50);
+        $tableName = Validator::requireNonEmpty($input['table_name'] ?? '', 'Table Name', 120);
+
+        $pdo->beginTransaction();
+        try {
+            $section = self::getSection($pdo, $sectionId);
+            if ($section === null) {
+                throw new RuntimeException('Selected section does not exist.');
+            }
+
+            if ($section['scope_level'] === 'DISTRICT') {
+                if ($courtId !== null) {
+                    throw new RuntimeException('District Common Filing Section tables must not specify a court.');
+                }
+            } else {
+                if ($courtId === null || (int) $section['court_id'] !== $courtId) {
+                    throw new RuntimeException('Selected section does not belong to the selected court.');
+                }
+            }
+
+            $dup = $pdo->prepare('SELECT 1 FROM section_tables WHERE section_id = :sid AND table_code = :code LIMIT 1');
+            $dup->execute([':sid' => $sectionId, ':code' => $tableCode]);
+            if ($dup->fetchColumn() !== false) {
+                throw new RuntimeException('A physical work table with this code already exists in this section.');
+            }
+
+            $stmt = $pdo->prepare(
+                'INSERT INTO section_tables (section_id, court_id, table_code, table_name, is_active)
+                 VALUES (:sid, :cid, :code, :name, TRUE)
+                 RETURNING table_id'
+            );
+            $stmt->execute([
+                ':sid'  => $sectionId,
+                ':cid'  => $courtId,
+                ':code' => $tableCode,
+                ':name' => $tableName,
+            ]);
+            $tableId = (int) $stmt->fetchColumn();
+
+            AuditService::log(
+                $pdo,
+                $actorUserId,
+                'ORGANISATION',
+                'WORK_TABLE_CREATED',
+                'section_tables',
+                (string) $tableId,
+                null,
+                [
+                    'scope'      => 'SECTION:' . $section['section_code'] . '/TABLE:' . $tableCode,
+                    'table_code' => $tableCode,
+                    'table_name' => $tableName,
+                    'result'     => 'SUCCESS',
+                ],
+                $ip
+            );
+
+            $pdo->commit();
+            return $tableId;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public static function updateTable(PDO $pdo, int $tableId, array $input, int $actorUserId, ?string $ip): void
+    {
+        $tableCode = Validator::validateCode($input['table_code'] ?? '', 'Table Code', 50);
+        $tableName = Validator::requireNonEmpty($input['table_name'] ?? '', 'Table Name', 120);
+
+        $pdo->beginTransaction();
+        try {
+            $before = self::getTable($pdo, $tableId);
+            if ($before === null) {
+                throw new RuntimeException('Selected physical work table does not exist.');
+            }
+
+            $dup = $pdo->prepare(
+                'SELECT 1 FROM section_tables
+                 WHERE section_id = :sid AND table_code = :code AND table_id <> :tid
+                 LIMIT 1'
+            );
+            $dup->execute([':sid' => (int) $before['section_id'], ':code' => $tableCode, ':tid' => $tableId]);
+            if ($dup->fetchColumn() !== false) {
+                throw new RuntimeException('Another physical work table in this section already uses this code.');
+            }
+
+            $pdo->prepare(
+                'UPDATE section_tables SET table_code = :code, table_name = :name WHERE table_id = :tid'
+            )->execute([
+                ':code' => $tableCode,
+                ':name' => $tableName,
+                ':tid'  => $tableId,
+            ]);
+
+            AuditService::log(
+                $pdo,
+                $actorUserId,
+                'ORGANISATION',
+                'WORK_TABLE_UPDATED',
+                'section_tables',
+                (string) $tableId,
+                ['table_code' => $before['table_code'], 'table_name' => $before['table_name']],
+                [
+                    'scope'      => 'SECTION:' . $before['section_code'] . '/TABLE:' . $tableCode,
+                    'table_code' => $tableCode,
+                    'table_name' => $tableName,
+                    'result'     => 'SUCCESS',
+                ],
+                $ip
+            );
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public static function setTableActive(PDO $pdo, int $tableId, bool $active, int $actorUserId, ?string $ip): void
+    {
+        $pdo->beginTransaction();
+        try {
+            $before = self::getTable($pdo, $tableId);
+            if ($before === null) {
+                throw new RuntimeException('Physical work table not found.');
+            }
+
+            if (!$active) {
+                $assignStmt = $pdo->prepare('SELECT COUNT(*) FROM user_assignments WHERE table_id = :tid AND is_active = TRUE');
+                $assignStmt->execute([':tid' => $tableId]);
+                if ((int) $assignStmt->fetchColumn() > 0) {
+                    throw new RuntimeException(
+                        'Cannot deactivate physical work table while active user assignments remain.'
+                    );
+                }
+            }
+
+            $stmt = $pdo->prepare('UPDATE section_tables SET is_active = :active WHERE table_id = :tid');
+            $stmt->bindValue(':active', $active, PDO::PARAM_BOOL);
+            $stmt->bindValue(':tid', $tableId, PDO::PARAM_INT);
+            $stmt->execute();
+
+            AuditService::log(
+                $pdo,
+                $actorUserId,
+                'ORGANISATION',
+                $active ? 'WORK_TABLE_ACTIVATED' : 'WORK_TABLE_DEACTIVATED',
+                'section_tables',
+                (string) $tableId,
+                ['is_active' => (bool) $before['is_active']],
+                ['scope' => 'TABLE:' . $before['table_code'], 'is_active' => $active, 'result' => 'SUCCESS'],
+                $ip
+            );
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public static function listAssignedEmployeesForSectionOrTable(PDO $pdo, ?int $sectionId = null, ?int $tableId = null): array
+    {
+        $where = ['ua.is_active = TRUE'];
+        $params = [];
+        if ($sectionId !== null) {
+            $where[] = 'ua.section_id = :sid';
+            $params[':sid'] = $sectionId;
+        }
+        if ($tableId !== null) {
+            $where[] = 'ua.table_id = :tid';
+            $params[':tid'] = $tableId;
+        }
+        $whereSql = implode(' AND ', $where);
+
+        $stmt = $pdo->prepare(
+            "SELECT ua.assignment_id, ua.assignment_scope, ua.is_primary,
+                    r.role_name, r.role_code,
+                    u.user_id, u.username, u.account_status,
+                    s.staff_id, s.employee_code, s.full_name, s.designation,
+                    tbl.table_code, tbl.table_name
+             FROM user_assignments ua
+             JOIN roles r ON r.role_id = ua.role_id
+             JOIN users u ON u.user_id = ua.user_id
+             JOIN staff s ON s.staff_id = u.staff_id
+             LEFT JOIN section_tables tbl ON tbl.table_id = ua.table_id
+             WHERE $whereSql
+             ORDER BY s.full_name ASC"
+        );
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public static function getCommonFilingSection(PDO $pdo): ?array
+    {
+        $stmt = $pdo->query(
+            "SELECT s.*, st.type_code, st.type_name, st.description
+             FROM sections s
+             JOIN section_types st ON st.section_type_id = s.section_type_id
+             WHERE s.scope_level = 'DISTRICT' AND st.type_code = 'COMMON_FILING'
+             LIMIT 1"
+        );
+        $row = $stmt->fetch();
+        return $row !== false ? $row : null;
+    }
+}
