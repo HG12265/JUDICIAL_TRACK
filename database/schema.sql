@@ -1,5 +1,5 @@
 -- JUDICIAL TRACK — Consolidated PostgreSQL Schema (Phases 02–05)
--- Generated directly from database/migrations/001..008, 010, 011, and 012.
+-- Generated directly from database/migrations/001..008, 010, 011, 012, and 013.
 -- Do not run destructively on an active operational database.
 
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1139,4 +1139,48 @@ FROM roles r
 JOIN permissions p ON p.permission_code = 'AUDIT_VIEW_REPORTS'
 WHERE r.role_code = 'COMMON_FILING_STAFF'
 ON CONFLICT (role_id, permission_id) DO NOTHING;
+
+-- =========================================================================
+-- Source: 013_enforce_single_bundle_per_case.sql
+-- =========================================================================
+-- Migration 013: Enforce Strictly One Physical Case Bundle Per Case
+-- ONE CASE = ONE PHYSICAL BUNDLE = ONE UNIQUE BUNDLE QR CODE.
+
+DO $$
+DECLARE
+    multi_bundle_cases INTEGER;
+BEGIN
+    SELECT COUNT(*) INTO multi_bundle_cases
+    FROM (
+        SELECT case_id
+        FROM case_bundles
+        GROUP BY case_id
+        HAVING COUNT(*) > 1
+    ) AS conflicts;
+
+    IF multi_bundle_cases > 0 THEN
+        RAISE EXCEPTION 'Cannot enforce one bundle per case: % case(s) currently have multiple bundles. Reconcile explicitly first.', multi_bundle_cases
+            USING ERRCODE = '23505';
+    END IF;
+END;
+$$;
+
+ALTER TABLE case_bundles
+    DROP CONSTRAINT IF EXISTS uq_case_bundles_case_volume,
+    DROP CONSTRAINT IF EXISTS case_bundles_volume_number_check,
+    DROP COLUMN IF EXISTS volume_number;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'uq_case_bundles_one_bundle_per_case'
+          AND conrelid = 'case_bundles'::regclass
+    ) THEN
+        ALTER TABLE case_bundles
+            ADD CONSTRAINT uq_case_bundles_one_bundle_per_case UNIQUE (case_id);
+    END IF;
+END;
+$$;
 

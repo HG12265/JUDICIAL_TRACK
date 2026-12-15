@@ -70,10 +70,6 @@ WorkspaceLayout::begin('Case Details: ' . $case['temporary_case_number'], 'cases
         <div class="panel-body">
             <div class="meta-list">
                 <div class="meta-item">
-                    <div class="meta-label">Internal Case ID</div>
-                    <div class="meta-value mono">#<?= e($case['case_id']) ?></div>
-                </div>
-                <div class="meta-item">
                     <div class="meta-label">Temporary Case Number</div>
                     <div class="meta-value mono"><?= e($case['temporary_case_number']) ?></div>
                 </div>
@@ -152,26 +148,31 @@ WorkspaceLayout::begin('Case Details: ' . $case['temporary_case_number'], 'cases
 
 <section class="panel" aria-labelledby="bundle-info-title">
     <div class="panel-header">
-        <h2 class="panel-title" id="bundle-info-title">Physical Case Bundle Information</h2>
+        <h2 class="panel-title" id="bundle-info-title">Physical Case Bundle Summary</h2>
         <span class="badge badge-warning">QR GENERATION: <?= e($bundle['qr_status']) ?> (PHASE 06)</span>
     </div>
     <div class="panel-body">
         <div class="meta-list">
             <div class="meta-item">
-                <div class="meta-label">Internal Bundle ID</div>
-                <div class="meta-value mono">#<?= e($bundle['bundle_id']) ?></div>
-            </div>
-            <div class="meta-item">
-                <div class="meta-label">Bundle Reference</div>
+                <div class="meta-label">Internal Bundle Reference</div>
                 <div class="meta-value mono"><?= e($bundle['bundle_reference_number']) ?></div>
             </div>
             <div class="meta-item">
-                <div class="meta-label">Volume &amp; Status</div>
-                <div class="meta-value">Volume <?= e($bundle['volume_number']) ?> &middot; <?= e($bundle['current_movement_status']) ?></div>
+                <div class="meta-label">Current Physical Custody</div>
+                <div class="meta-value">
+                    <?= e($bundle['custody_section_name'] ?? 'Common Filing Section') ?>
+                    <?php if (!empty($bundle['custody_table_name'])): ?>
+                        &middot; <?= e($bundle['custody_table_name']) ?>
+                    <?php endif; ?>
+                </div>
             </div>
             <div class="meta-item">
-                <div class="meta-label">Bundle Description</div>
-                <div class="meta-value"><?= e($bundle['bundle_description'] ?? '—') ?></div>
+                <div class="meta-label">Registered Documents</div>
+                <div class="meta-value"><?= e(count($documents)) ?> &middot; <?= e($bundle['current_movement_status']) ?></div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Bundle QR Status</div>
+                <div class="meta-value"><?= e($bundle['qr_status']) ?> (Phase 06)</div>
             </div>
         </div>
     </div>
@@ -189,7 +190,7 @@ WorkspaceLayout::begin('Case Details: ' . $case['temporary_case_number'], 'cases
             <table class="data-table">
                 <thead>
                     <tr>
-                        <th>Internal ID</th>
+                        <th>S.No</th>
                         <th>Order</th>
                         <th>Document Type</th>
                         <th>Document Name / Title</th>
@@ -200,9 +201,9 @@ WorkspaceLayout::begin('Case Details: ' . $case['temporary_case_number'], 'cases
                     </tr>
                 </thead>
                 <tbody>
-                    <?php foreach ($documents as $doc): ?>
+                    <?php foreach ($documents as $dIdx => $doc): ?>
                         <tr>
-                            <td class="mono">#<?= e($doc['document_id']) ?></td>
+                            <td class="mono"><?= e($dIdx + 1) ?></td>
                             <td class="mono"><strong><?= e($doc['bundle_order_index']) ?></strong></td>
                             <td><?= e($doc['type_name']) ?></td>
                             <td><strong><?= e($doc['document_title']) ?></strong></td>
@@ -236,12 +237,11 @@ WorkspaceLayout::begin('Case Details: ' . $case['temporary_case_number'], 'cases
                 </p>
                 <div class="table-responsive">
                     <table class="data-table">
-                        <thead><tr><th>Seq</th><th>Doc ID</th><th>Type</th><th>Title</th><th>Pages</th><th>Notes</th></tr></thead>
+                        <thead><tr><th>Seq</th><th>Type</th><th>Title</th><th>Pages</th><th>Notes</th></tr></thead>
                         <tbody>
                             <?php foreach ($ver['entries'] as $ent): ?>
                                 <tr>
                                     <td class="mono"><?= e($ent['sequence_no']) ?></td>
-                                    <td class="mono">#<?= e($ent['document_id']) ?></td>
                                     <td><?= e($ent['type_name']) ?></td>
                                     <td><?= e($ent['document_title']) ?></td>
                                     <td class="mono"><?= e($ent['page_range_label'] ?? 'N/A') ?></td>

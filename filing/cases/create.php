@@ -37,8 +37,6 @@ $formValues = [
     'registration_remarks'        => (string) ($_POST['registration_remarks'] ?? ''),
     'court_id'                    => (string) ($_POST['court_id'] ?? ''),
     'intended_sealing_section_id' => (string) ($_POST['intended_sealing_section_id'] ?? ''),
-    'bundle_reference_number'     => (string) ($_POST['bundle_reference_number'] ?? ''),
-    'bundle_description'          => (string) ($_POST['bundle_description'] ?? ''),
 ];
 
 $draftDocs = $_POST['documents'] ?? [
@@ -63,7 +61,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
         SessionManager::setFlash(
             'success',
-            'Case "' . $result['temporary_case_number'] . '", Physical Bundle "' . $result['bundle_reference_number'] . '", and ' . count($result['document_ids']) . ' document(s) registered cleanly. Initial custody remains with Common Filing Section (QR generation pending Phase 06).'
+            'Case "' . $result['temporary_case_number'] . '" registered cleanly with its automatic physical bundle "' . $result['bundle_reference_number'] . '" and ' . count($result['document_ids']) . ' document(s). Initial custody remains with Common Filing Section (QR generation pending Phase 06).'
         );
         jt_redirect('/filing/cases/view.php?id=' . $result['case_id']);
     } catch (Throwable $e) {
@@ -73,16 +71,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 }
 
-WorkspaceLayout::begin('Register New Case', 'cases_create', $authUser, WorkspaceNav::filingNav($authUser), [
+WorkspaceLayout::begin('New Case Registration', 'cases_create', $authUser, WorkspaceNav::filingNav($authUser), [
     ['label' => 'Registered Cases', 'href' => '/filing/cases/index.php'],
-    ['label' => 'Register New Case', 'href' => null],
+    ['label' => 'New Case Registration', 'href' => null],
 ]);
 ?>
 <div class="page-header">
     <div>
-        <h1 class="page-title">New Case, Physical Bundle &amp; Document Registration</h1>
+        <h1 class="page-title">New Case Registration</h1>
         <p class="page-subtitle">
-            Record temporary filing details, allocate an active destination court &amp; Sealing Section, register the initial physical bundle, and create Document Index Version 1.
+            Record temporary filing details, allocate an active destination court &amp; Sealing Section, and register individual physical documents inside the case&rsquo;s automatically generated physical bundle.
         </p>
     </div>
     <a class="btn btn-secondary btn-sm" href="/filing/cases/index.php">&larr; Registered Cases</a>
@@ -93,7 +91,7 @@ WorkspaceLayout::begin('Register New Case', 'cases_create', $authUser, Workspace
 <?php endif; ?>
 
 <div class="alert alert-warning">
-    <strong>Provisional Common Filing Rules:</strong> Enter the Temporary Case Number and Bundle Reference manually (official Salem District Judiciary numbering format and mandatory party schema fields await court confirmation). Permanent case numbers are assigned later by Scrutiny; QR generation occurs in Phase 06.
+    <strong>Single Bundle Policy:</strong> One physical case bundle is created automatically for every registered case. Enter the Temporary Case Number manually (official Salem District Judiciary numbering rules and mandatory party fields await court confirmation). Permanent case numbers are assigned later by Scrutiny; QR codes are generated in Phase 06.
 </div>
 
 <form method="post" action="/filing/cases/create.php" data-filing-form>
@@ -200,52 +198,21 @@ WorkspaceLayout::begin('Register New Case', 'cases_create', $authUser, Workspace
         </div>
     </section>
 
-    <section class="panel" aria-labelledby="sec-bundle-info">
-        <div class="panel-header">
-            <h2 class="panel-title" id="sec-bundle-info">C. Physical Bundle Information (Volume 1)</h2>
-            <span class="badge badge-navy">QR GENERATION: PENDING (PHASE 06)</span>
-        </div>
-        <div class="panel-body">
-            <div class="form-grid">
-                <div class="form-field">
-                    <label class="form-label" for="bundle_reference_number">Bundle Reference Number <span class="form-required">*</span></label>
-                    <input class="form-input mono" type="text" id="bundle_reference_number" name="bundle_reference_number"
-                           maxlength="100" required value="<?= e($formValues['bundle_reference_number']) ?>"
-                           placeholder="e.g. BND-2026-CF-001">
-                    <span class="form-help">Unique physical bundle reference (Volume 1).</span>
-                </div>
-
-                <div class="form-field">
-                    <label class="form-label">Initial Physical Custody</label>
-                    <input class="form-input" type="text" readonly
-                           value="Common Filing Section<?= !empty($active['table_name']) ? ' (' . e($active['table_name']) . ')' : '' ?> — Status: REGISTERED">
-                    <span class="form-help">Selecting a destination court does not dispatch or transfer physical custody.</span>
-                </div>
-
-                <div class="form-field form-field-full">
-                    <label class="form-label" for="bundle_description">Bundle Description / Physical Condition Notes (Optional)</label>
-                    <textarea class="form-textarea" id="bundle_description" name="bundle_description" rows="2" maxlength="2000"
-                              placeholder="Optional physical bundle wrapper or packaging notes"><?= e($formValues['bundle_description']) ?></textarea>
-                </div>
-            </div>
-        </div>
-    </section>
-
     <section class="panel" aria-labelledby="sec-documents-entry">
         <div class="panel-header">
-            <h2 class="panel-title" id="sec-documents-entry">D. Individual Physical Documents (Initial Document Index)</h2>
+            <h2 class="panel-title" id="sec-documents-entry">C. Individual Document Information (Initial Document Index)</h2>
             <button type="button" class="btn btn-secondary btn-sm" id="add-document-btn">+ Add Document</button>
         </div>
         <div class="panel-body">
             <p class="form-help" style="margin-bottom: 12px;">
-                Register each physical document enclosed in Volume 1. Individual document QR codes remain pending until Phase 06.
+                Register each individual physical document enclosed in the case&rsquo;s physical bundle. Individual document QR codes remain pending until Phase 06.
             </p>
             <div class="table-responsive">
                 <table class="data-table doc-entry-table">
                     <thead>
                         <tr>
                             <th>S.No</th>
-                            <th>Bundle Order <span class="form-required">*</span></th>
+                            <th>Order <span class="form-required">*</span></th>
                             <th>Document Type <span class="form-required">*</span></th>
                             <th>Document Name / Title <span class="form-required">*</span></th>
                             <th>Pages</th>
@@ -260,7 +227,7 @@ WorkspaceLayout::begin('Register New Case', 'cases_create', $authUser, Workspace
                                 <td>
                                     <input class="form-input doc-order-input mono" type="number" min="1" max="10000" required
                                            data-field="bundle_order_index" name="documents[<?= e($idx) ?>][bundle_order_index]"
-                                           value="<?= e($docRow['bundle_order_index'] ?? ($idx + 1)) ?>" aria-label="Bundle Order">
+                                           value="<?= e($docRow['bundle_order_index'] ?? ($idx + 1)) ?>" aria-label="Document Order">
                                 </td>
                                 <td>
                                     <select class="form-select" required data-field="document_type_id"
@@ -308,7 +275,7 @@ WorkspaceLayout::begin('Register New Case', 'cases_create', $authUser, Workspace
             <td class="mono" data-doc-serial>1</td>
             <td>
                 <input class="form-input doc-order-input mono" type="number" min="1" max="10000" required
-                       data-field="bundle_order_index" value="1" aria-label="Bundle Order">
+                       data-field="bundle_order_index" value="1" aria-label="Document Order">
             </td>
             <td>
                 <select class="form-select" required data-field="document_type_id" aria-label="Document Type">
@@ -338,7 +305,7 @@ WorkspaceLayout::begin('Register New Case', 'cases_create', $authUser, Workspace
 
     <section class="panel" aria-labelledby="sec-review-confirm">
         <div class="panel-header">
-            <h2 class="panel-title" id="sec-review-confirm">E. Review and Final Registration Confirmation</h2>
+            <h2 class="panel-title" id="sec-review-confirm">D. Review &amp; Confirmation</h2>
             <button type="button" class="btn btn-secondary btn-sm" id="review-draft-btn">Preview Review Summary</button>
         </div>
         <div class="panel-body">
@@ -351,8 +318,8 @@ WorkspaceLayout::begin('Register New Case', 'cases_create', $authUser, Workspace
                     <div><strong>Party Summary:</strong> <span id="rev-party"></span></div>
                     <div><strong>Intended Destination Court:</strong> <span id="rev-court"></span></div>
                     <div><strong>Intended Sealing Section:</strong> <span id="rev-sealing"></span></div>
-                    <div><strong>Bundle Reference:</strong> <span class="mono" id="rev-bundle-ref"></span></div>
-                    <div><strong>Bundle Description:</strong> <span id="rev-bundle-desc"></span></div>
+                    <div><strong>Physical Bundle:</strong> Auto-created single bundle (QR Pending)</div>
+                    <div><strong>Initial Custody:</strong> Common Filing Section</div>
                 </div>
                 <div class="table-responsive">
                     <table class="data-table">
@@ -365,12 +332,12 @@ WorkspaceLayout::begin('Register New Case', 'cases_create', $authUser, Workspace
             <div class="form-field-full" style="margin-bottom: 16px;">
                 <label>
                     <input type="checkbox" id="confirm_registration_accuracy" name="confirm_registration" value="1" required>
-                    I confirm the entered case details, destination Sealing Section, physical bundle, and individual document list are accurate. Initial physical custody remains at Common Filing Section.
+                    I confirm the entered case details, destination Sealing Section, and individual document list are accurate. One physical bundle will be automatically created with custody remaining at Common Filing Section.
                 </label>
             </div>
 
             <div class="table-actions">
-                <button type="submit" class="btn btn-primary" id="final-submit-btn" disabled>Confirm &amp; Register Case</button>
+                <button type="submit" class="btn btn-primary" id="final-submit-btn" disabled>Register Case</button>
                 <a class="btn btn-secondary" href="/filing/dashboard.php">Cancel</a>
             </div>
         </div>

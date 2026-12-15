@@ -214,6 +214,7 @@ final class CaseRegistrationService
     ): array {
         $ctx = self::assertCommonFilingContext($authUser, true);
         self::assertCommonFilingUnitActive($pdo, $ctx['section_id'], $ctx['table_id']);
+        self::rejectObsoleteVolumeInputs($input);
 
         $tempCaseNo = self::validateTemporaryCaseNumber($input['temporary_case_number'] ?? '');
         $caseType = self::validateCaseType($input['case_type'] ?? '');
@@ -228,11 +229,10 @@ final class CaseRegistrationService
             $input['intended_sealing_section_id'] ?? null
         );
 
-        $bundleRef = self::validateBundleReference($input['bundle_reference_number'] ?? '');
-        $bundleDesc = self::optionalCleanText($input['bundle_description'] ?? null, 2000);
         $subToken = self::validateSubmissionToken($input['submission_token'] ?? null);
-
         $validatedDocs = self::validateDocumentsList($pdo, $rawDocuments, false);
+
+        $bundleRef = '';
 
         $pdo->beginTransaction();
         try {
@@ -248,12 +248,6 @@ final class CaseRegistrationService
             $dupCaseStmt->execute([':tnum' => $tempCaseNo]);
             if ($dupCaseStmt->fetchColumn() !== false) {
                 throw new RuntimeException('Temporary Case Number "' . $tempCaseNo . '" is already registered.', 409);
-            }
-
-            $dupBundleStmt = $pdo->prepare('SELECT bundle_id FROM case_bundles WHERE bundle_reference_number = :bref LIMIT 1');
-            $dupBundleStmt->execute([':bref' => $bundleRef]);
-            if ($dupBundleStmt->fetchColumn() !== false) {
-                throw new RuntimeException('Bundle Reference Number "' . $bundleRef . '" is already registered.', 409);
             }
 
             $caseStmt = $pdo->prepare(
@@ -291,21 +285,23 @@ final class CaseRegistrationService
             $caseStmt->execute();
             $caseId = (int) $caseStmt->fetchColumn();
 
+            $bundleRef = self::generateBundleReferenceForCase($caseId);
+
             $bundleTrackedId = (int) $pdo->query(
                 "INSERT INTO tracked_entities (entity_kind) VALUES ('CASE_BUNDLE') RETURNING tracked_entity_id"
             )->fetchColumn();
 
             $bundleStmt = $pdo->prepare(
                 "INSERT INTO case_bundles (
-                    tracked_entity_id, case_id, bundle_reference_number, volume_number,
+                    tracked_entity_id, case_id, bundle_reference_number,
                     bundle_registration_date, responsible_court_id,
                     current_section_id, current_table_id, current_custodian_staff_id,
-                    current_movement_status, last_verified_at, bundle_description, created_by
+                    current_movement_status, last_verified_at, created_by
                  ) VALUES (
-                    :teid, :cid, :bref, 1,
+                    :teid, :cid, :bref,
                     :rdate, :resp_cid,
                     :curr_sid, :curr_tid, :cust_staff,
-                    'REGISTERED', NOW(), :bdesc, :cby
+                    'REGISTERED', NOW(), :cby
                  )
                  RETURNING bundle_id"
             );
@@ -317,7 +313,6 @@ final class CaseRegistrationService
             $bundleStmt->bindValue(':curr_sid', $ctx['section_id'], PDO::PARAM_INT);
             $bundleStmt->bindValue(':curr_tid', $ctx['table_id'], $ctx['table_id'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
             $bundleStmt->bindValue(':cust_staff', $ctx['staff_id'], PDO::PARAM_INT);
-            $bundleStmt->bindValue(':bdesc', $bundleDesc, $bundleDesc === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
             $bundleStmt->bindValue(':cby', $ctx['user_id'], PDO::PARAM_INT);
             $bundleStmt->execute();
             $bundleId = (int) $bundleStmt->fetchColumn();
@@ -554,6 +549,7 @@ final class CaseRegistrationService
     ): int {
         $ctx = self::assertCommonFilingContext($authUser, true);
         self::assertCommonFilingUnitActive($pdo, $ctx['section_id'], $ctx['table_id']);
+        self::rejectObsoleteVolumeInputs($input);
 
         $correctionReason = Validator::requireNonEmpty((string) ($input['correction_reason'] ?? ''), 'Correction Reason', 255);
         if (mb_strlen($correctionReason, 'UTF-8') < 3) {
@@ -565,7 +561,6 @@ final class CaseRegistrationService
         $filingDate = self::validateFilingDate($input['filing_date'] ?? '');
         $partySummary = self::optionalCleanText($input['party_summary'] ?? null, 255);
         $regRemarks = self::optionalCleanText($input['registration_remarks'] ?? null, 2000);
-        $bundleDesc = self::optionalCleanText($input['bundle_description'] ?? null, 2000);
 
         $dest = self::validateDestinationCourtAndSealing(
             $pdo,
@@ -579,9 +574,9 @@ final class CaseRegistrationService
             $lockStmt = $pdo->prepare(
                 'SELECT c.*, cb.bundle_id, cb.tracked_entity_id AS bundle_tracked_entity_id,
                         cb.bundle_reference_number, cb.current_section_id AS bundle_section_id,
-                        cb.current_movement_status, cb.bundle_description
+                        cb.current_movement_status
                  FROM cases c
-                 JOIN case_bundles cb ON cb.case_id = c.case_id AND cb.volume_number = 1
+                 JOIN case_bundles cb ON cb.case_id = c.case_id
                  WHERE c.case_id = :cid
                    AND c.registered_section_id = :cf_sid
                  FOR UPDATE OF c, cb'
@@ -666,7 +661,6 @@ final class CaseRegistrationService
                 'intended_sealing_section_id' => $current['intended_sealing_section_id'] !== null ? (int) $current['intended_sealing_section_id'] : null,
                 'party_summary'               => $current['party_summary'],
                 'registration_remarks'        => $current['registration_remarks'],
-                'bundle_description'          => $current['bundle_description'],
                 'document_count'              => count($existingDocs),
             ];
 
@@ -699,13 +693,11 @@ final class CaseRegistrationService
                 'UPDATE case_bundles
                  SET responsible_court_id = :resp_cid,
                      bundle_registration_date = :rdate,
-                     bundle_description = :bdesc,
                      updated_by = :uby
                  WHERE bundle_id = :bid'
             );
             $updBundle->bindValue(':resp_cid', $dest['court_id'], PDO::PARAM_INT);
             $updBundle->bindValue(':rdate', $filingDate, PDO::PARAM_STR);
-            $updBundle->bindValue(':bdesc', $bundleDesc, $bundleDesc === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
             $updBundle->bindValue(':uby', $ctx['user_id'], PDO::PARAM_INT);
             $updBundle->bindValue(':bid', $bundleId, PDO::PARAM_INT);
             $updBundle->execute();
@@ -866,7 +858,6 @@ final class CaseRegistrationService
                     'intended_sealing_section_id' => $dest['sealing_section_id'],
                     'party_summary'               => $partySummary,
                     'registration_remarks'        => $regRemarks,
-                    'bundle_description'          => $bundleDesc,
                     'document_count'              => count($indexEntries),
                     'index_version'               => $newIndex['version_number'],
                     'correction_reason'           => $correctionReason,
@@ -935,7 +926,7 @@ final class CaseRegistrationService
         $countStmt = $pdo->prepare(
             "SELECT COUNT(*)
              FROM cases c
-             JOIN case_bundles cb ON cb.case_id = c.case_id AND cb.volume_number = 1
+             JOIN case_bundles cb ON cb.case_id = c.case_id
              $whereSql"
         );
         foreach ($params as $k => $v) {
@@ -962,7 +953,7 @@ final class CaseRegistrationService
              JOIN case_statuses cs ON cs.status_code = c.case_status_code
              JOIN courts dc ON dc.court_id = c.original_court_id
              LEFT JOIN sections seal ON seal.section_id = c.intended_sealing_section_id
-             JOIN case_bundles cb ON cb.case_id = c.case_id AND cb.volume_number = 1
+             JOIN case_bundles cb ON cb.case_id = c.case_id
              JOIN staff s ON s.staff_id = c.filing_staff_id
              JOIN users u ON u.user_id = c.created_by
              $whereSql
@@ -1031,7 +1022,7 @@ final class CaseRegistrationService
              LEFT JOIN sections csec ON csec.section_id = cb.current_section_id
              LEFT JOIN section_tables ctbl ON ctbl.table_id = cb.current_table_id
              LEFT JOIN staff cst ON cst.staff_id = cb.current_custodian_staff_id
-             WHERE cb.case_id = :cid AND cb.volume_number = 1
+             WHERE cb.case_id = :cid
              LIMIT 1"
         );
         $bundleStmt->execute([':cid' => $caseId]);
@@ -1145,23 +1136,36 @@ final class CaseRegistrationService
         }
     }
 
+    /**
+     * Reject any manual bundle or obsolete volume-related inputs.
+     *
+     * @param array<string, mixed> $input
+     */
+    private static function rejectObsoleteVolumeInputs(array $input): void
+    {
+        foreach (['volume_number', 'additional_volume', 'bundle_reference_number', 'bundle_description'] as $disallowed) {
+            if (array_key_exists($disallowed, $input) && trim((string) $input[$disallowed]) !== '') {
+                throw new InvalidArgumentException(
+                    'Manual physical bundle or multiple-volume fields (' . $disallowed . ') are not accepted. Exactly one physical bundle is automatically generated per registered case.'
+                );
+            }
+        }
+    }
+
+    /**
+     * Generate an internal immutable bundle reference strictly derived from internal case_id.
+     */
+    private static function generateBundleReferenceForCase(int $caseId): string
+    {
+        return 'JT-BND-' . str_pad((string) $caseId, 8, '0', STR_PAD_LEFT);
+    }
+
     private static function validateTemporaryCaseNumber(mixed $value): string
     {
         $cleaned = strtoupper(Validator::requireNonEmpty(is_string($value) ? $value : '', 'Temporary Case Number', 80));
         if (!preg_match('/^[A-Z0-9][A-Z0-9\/_-]{2,79}$/', $cleaned)) {
             throw new InvalidArgumentException(
                 'Temporary Case Number must be 3-80 characters and start with a letter or digit using only uppercase letters, digits, hyphens, underscores, or forward slashes.'
-            );
-        }
-        return $cleaned;
-    }
-
-    private static function validateBundleReference(mixed $value): string
-    {
-        $cleaned = strtoupper(Validator::requireNonEmpty(is_string($value) ? $value : '', 'Bundle Reference Number', 100));
-        if (!preg_match('/^[A-Z0-9][A-Z0-9\/_-]{2,99}$/', $cleaned)) {
-            throw new InvalidArgumentException(
-                'Bundle Reference Number must be 3-100 characters and start with a letter or digit using only uppercase letters, digits, hyphens, underscores, or forward slashes.'
             );
         }
         return $cleaned;

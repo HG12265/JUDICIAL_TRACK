@@ -224,11 +224,11 @@ final class DatabaseIntegrationTestRunner
 
             $bundleId = (int) $this->pdo->query(
                 "INSERT INTO case_bundles (
-                    tracked_entity_id, case_id, bundle_reference_number, volume_number,
+                    tracked_entity_id, case_id, bundle_reference_number,
                     bundle_registration_date, responsible_court_id, current_section_id,
                     current_custodian_staff_id, created_by
                 ) VALUES (
-                    $bundleTrackedId, $caseId, 'SYNTH-BND-0001', 1,
+                    $bundleTrackedId, $caseId, 'SYNTH-BND-0001',
                     CURRENT_DATE, $courtA, $courtABenchId, $staff2, $user2
                 ) RETURNING bundle_id"
             )->fetchColumn();

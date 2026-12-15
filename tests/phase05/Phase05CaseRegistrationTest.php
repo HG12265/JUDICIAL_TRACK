@@ -201,7 +201,7 @@ final class Phase05CaseRegistrationTestRunner
             // 2. Service-level Case, Bundle, Document & Custody Tests
             // =========================================================================
 
-            // Test 1 & 4 & 8 & 9 & 10 & 13 & 14 & 15 & 20-25: Valid full registration
+            // Test 1 & 4 & 8 & 9 & 10 & 13 & 14 & 15 & 20-25: Valid full registration (bundle auto-created)
             $reg1 = CaseRegistrationService::registerCase($pdo, $cfAuthUser, [
                 'temporary_case_number'       => 'P5/TMP/' . $suffix . '/001',
                 'case_type'                   => 'CIVIL',
@@ -211,8 +211,6 @@ final class Phase05CaseRegistrationTestRunner
                 'registration_remarks'        => 'Verified intake papers',
                 'court_id'                    => $courtAId,
                 'intended_sealing_section_id' => $sealAId,
-                'bundle_reference_number'     => 'P5-BND-' . $suffix . '-001',
-                'bundle_description'          => 'Bound cloth file Vol 1',
                 'submission_token'            => 'subtok_' . $suffix . '_00000001',
             ], [
                 ['document_type_id' => $dtPlaintId, 'document_title' => 'Original Plaint', 'page_count' => 14, 'bundle_order_index' => 1, 'document_description' => 'Signed plaint'],
@@ -223,14 +221,167 @@ final class Phase05CaseRegistrationTestRunner
             $case1Id = $reg1['case_id'];
             $bundle1Id = $reg1['bundle_id'];
             $details1 = CaseRegistrationService::getRegisteredCaseDetails($pdo, $cfSectionId, $case1Id);
+            $bundleCountForCase1 = (int) $pdo->query("SELECT COUNT(*) FROM case_bundles WHERE case_id = $case1Id")->fetchColumn();
 
             $this->assertTrue(
                 $details1 !== null && (int) $details1['case']['original_court_id'] === $courtAId && (int) $details1['case']['intended_sealing_section_id'] === $sealAId,
                 'P5-Reg-01/04: Valid Common Filing registration stores destination court and Sealing Section'
             );
             $this->assertTrue(
-                $details1 !== null && (int) $details1['bundle']['case_id'] === $case1Id && (int) $details1['bundle']['volume_number'] === 1,
-                'P5-Reg-08: Initial physical case bundle linked to registered case'
+                $details1 !== null
+                && $bundleCountForCase1 === 1
+                && (int) $details1['bundle']['case_id'] === $case1Id
+                && str_starts_with((string) $details1['bundle']['bundle_reference_number'], 'JT-BND-')
+                && !array_key_exists('volume_number', $details1['bundle']),
+                'P5-Reg-08: Exactly one physical case bundle automatically created with internal reference and zero volume_number'
+            );
+
+            // Direct PostgreSQL INSERT of second bundle for same case must fail (uq_case_bundles_one_bundle_per_case)
+            $dupBundleSqlState = '';
+            try {
+                $extraTe = (int) $pdo->query("INSERT INTO tracked_entities (entity_kind) VALUES ('CASE_BUNDLE') RETURNING tracked_entity_id")->fetchColumn();
+                $pdo->exec(
+                    "INSERT INTO case_bundles (
+                        tracked_entity_id, case_id, bundle_reference_number,
+                        bundle_registration_date, responsible_court_id, current_section_id,
+                        current_movement_status, created_by
+                     ) VALUES (
+                        $extraTe, $case1Id, 'JT-BND-DUP-$suffix',
+                        '$todayIst', $courtAId, $cfSectionId,
+                        'REGISTERED', $cfUid
+                     )"
+                );
+            } catch (PDOException $e) {
+                $dupBundleSqlState = (string) $e->getCode();
+            }
+            $this->assertTrue(
+                $dupBundleSqlState === '23505',
+                'P5-Bundle-01/02: Second bundle for existing case blocked by PostgreSQL UNIQUE constraint uq_case_bundles_one_bundle_per_case (23505)'
+            );
+
+            // Concurrent race trying to insert duplicate bundles for a single case
+            $raceBundleCaseId = (int) $pdo->query(
+                "INSERT INTO cases (
+                    temporary_case_number, case_type, case_title, filing_date,
+                    original_court_id, current_court_id, case_status_code,
+                    filing_staff_id, intended_sealing_section_id, registered_section_id, created_by
+                 ) VALUES (
+                    'P5/BR/$suffix', 'CIVIL', 'Concurrent Bundle Race Target', '$todayIst',
+                    $courtAId, $courtAId, 'TEMP_REGISTERED',
+                    (SELECT staff_id FROM users WHERE user_id = $cfUid), $sealAId, $cfSectionId, $cfUid
+                 ) RETURNING case_id"
+            )->fetchColumn();
+
+            $bWorkerScript = tempnam(sys_get_temp_dir(), 'jt_b_race_') . '.php';
+            $bGoFlag = tempnam(sys_get_temp_dir(), 'jt_b_go_');
+            $bReady1 = tempnam(sys_get_temp_dir(), 'jt_b_r1_');
+            $bReady2 = tempnam(sys_get_temp_dir(), 'jt_b_r2_');
+            @unlink($bGoFlag);
+            @unlink($bReady1);
+            @unlink($bReady2);
+            $bWorkerCode = <<<'PHP'
+<?php
+$root = $argv[1];
+$cid = (int) $argv[2];
+$courtId = (int) $argv[3];
+$secId = (int) $argv[4];
+$uid = (int) $argv[5];
+$bref = $argv[6];
+$readyFile = $argv[7];
+$goFlag = $argv[8];
+require_once $root . '/config/database.php';
+$pdo = JudicialTrackDatabase::connect('test', $root);
+file_put_contents($readyFile, '1');
+$dl = microtime(true) + 5.0;
+while (!file_exists($goFlag) && microtime(true) < $dl) {
+    usleep(5000);
+}
+try {
+    $pdo->beginTransaction();
+    $te = (int) $pdo->query("INSERT INTO tracked_entities (entity_kind) VALUES ('CASE_BUNDLE') RETURNING tracked_entity_id")->fetchColumn();
+    $stmt = $pdo->prepare(
+        "INSERT INTO case_bundles (tracked_entity_id, case_id, bundle_reference_number, bundle_registration_date, responsible_court_id, current_section_id, current_movement_status, created_by)
+         VALUES (:te, :cid, :bref, CURRENT_DATE, :rcid, :sid, 'REGISTERED', :uid)"
+    );
+    $stmt->execute([':te' => $te, ':cid' => $cid, ':bref' => $bref, ':rcid' => $courtId, ':sid' => $secId, ':uid' => $uid]);
+    $pdo->commit();
+    echo 'OK';
+} catch (PDOException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    echo 'ERR:' . $e->getCode();
+}
+PHP;
+            file_put_contents($bWorkerScript, $bWorkerCode);
+            $bEnv = array_merge(getenv(), ['JUDICIAL_TRACK_DB_PROFILE' => 'test']);
+            $bp1 = [];
+            $bp2 = [];
+            $bw1 = proc_open([PHP_BINARY, $bWorkerScript, $this->root, (string) $raceBundleCaseId, (string) $courtAId, (string) $cfSectionId, (string) $cfUid, 'JT-BR-1-' . $suffix, $bReady1, $bGoFlag], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $bp1, $this->root, $bEnv);
+            $bw2 = proc_open([PHP_BINARY, $bWorkerScript, $this->root, (string) $raceBundleCaseId, (string) $courtAId, (string) $cfSectionId, (string) $cfUid, 'JT-BR-2-' . $suffix, $bReady2, $bGoFlag], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $bp2, $this->root, $bEnv);
+            $bGate = microtime(true) + 5.0;
+            while ((!file_exists($bReady1) || !file_exists($bReady2)) && microtime(true) < $bGate) {
+                usleep(10000);
+            }
+            file_put_contents($bGoFlag, 'go');
+            $bout1 = stream_get_contents($bp1[1]);
+            $bout2 = stream_get_contents($bp2[1]);
+            foreach ([$bp1, $bp2] as $pset) {
+                foreach ($pset as $pp) {
+                    if (is_resource($pp)) {
+                        fclose($pp);
+                    }
+                }
+            }
+            proc_close($bw1);
+            proc_close($bw2);
+            @unlink($bGoFlag);
+            @unlink($bReady1);
+            @unlink($bReady2);
+            @unlink($bWorkerScript);
+
+            $bRaceCount = (int) $pdo->query("SELECT COUNT(*) FROM case_bundles WHERE case_id = $raceBundleCaseId")->fetchColumn();
+            $bRaceValid = (str_starts_with($bout1, 'OK') && str_starts_with($bout2, 'ERR:23505'))
+                || (str_starts_with($bout2, 'OK') && str_starts_with($bout1, 'ERR:23505'));
+            $this->assertTrue(
+                $bRaceCount === 1 && $bRaceValid,
+                'P5-Bundle-03: Concurrent bundle inserts for one case permit 1 row and reject competitor (23505)'
+            );
+
+            // Transaction rollback check when bundle creation fails inside case registration transaction
+            $preFailCases = (int) $pdo->query('SELECT COUNT(*) FROM cases')->fetchColumn();
+            $bundleFailRolledBack = false;
+            try {
+                $pdo->beginTransaction();
+                $tmpCid = (int) $pdo->query(
+                    "INSERT INTO cases (
+                        temporary_case_number, case_type, case_title, filing_date,
+                        original_court_id, current_court_id, case_status_code,
+                        filing_staff_id, intended_sealing_section_id, registered_section_id, created_by
+                     ) VALUES (
+                        'P5/RBK/$suffix', 'CIVIL', 'Rollback Case', '$todayIst',
+                        $courtAId, $courtAId, 'TEMP_REGISTERED',
+                        (SELECT staff_id FROM users WHERE user_id = $cfUid), $sealAId, $cfSectionId, $cfUid
+                     ) RETURNING case_id"
+                )->fetchColumn();
+                $pdo->exec(
+                    "INSERT INTO case_bundles (
+                        tracked_entity_id, case_id, bundle_reference_number,
+                        bundle_registration_date, responsible_court_id, current_section_id, created_by
+                     ) VALUES (
+                        999999999, $tmpCid, 'JT-BND-FAIL-$suffix',
+                        '$todayIst', $courtAId, $cfSectionId, $cfUid
+                     )"
+                );
+                $pdo->commit();
+            } catch (PDOException $e) {
+                $pdo->rollBack();
+                $bundleFailRolledBack = true;
+            }
+            $postFailCases = (int) $pdo->query('SELECT COUNT(*) FROM cases')->fetchColumn();
+            $this->assertTrue(
+                $bundleFailRolledBack && $postFailCases === $preFailCases,
+                'P5-Tx-05: Failed bundle creation rolls back case registration completely'
             );
 
             $docTrackedIds = array_map(static fn (array $d): int => (int) $d['tracked_entity_id'], $details1['documents']);
@@ -304,9 +455,15 @@ final class Phase05CaseRegistrationTestRunner
                 'filing_date'                 => $todayIst,
                 'court_id'                    => $courtAId,
                 'intended_sealing_section_id' => $sealAId,
-                'bundle_reference_number'     => 'P5-BND-' . $suffix . '-BAD',
             ];
             $validDocs = [['document_type_id' => $dtPlaintId, 'document_title' => 'Plaint', 'page_count' => 5, 'bundle_order_index' => 1]];
+
+            $this->assertTrue($expectFail(function () use ($pdo, $cfAuthUser, $basePayload, $validDocs): void {
+                $p = $basePayload;
+                $p['temporary_case_number'] = 'P5/TMP/VOL/001';
+                $p['volume_number'] = '2';
+                CaseRegistrationService::registerCase($pdo, $cfAuthUser, $p, $validDocs, '127.0.0.1');
+            }), 'P5-Vol-01: Obsolete volume_number input rejected by CaseRegistrationService');
 
             $this->assertTrue($expectFail(function () use ($pdo, $cfAuthUser, $basePayload, $validDocs): void {
                 $p = $basePayload;
@@ -428,7 +585,6 @@ try {
         'filing_date'                 => CaseRegistrationService::todayKolkata(),
         'court_id'                    => $courtId,
         'intended_sealing_section_id' => $sealId,
-        'bundle_reference_number'     => $bRef,
     ], [['document_type_id' => $dtId, 'document_title' => 'Plaint', 'page_count' => 2, 'bundle_order_index' => 1]], '127.0.0.1');
     echo 'OK';
 } catch (Throwable $e) {
@@ -514,16 +670,20 @@ PHP;
                 'party_summary'               => 'Updated Petitioner vs Respondent',
                 'court_id'                    => $courtBId,
                 'intended_sealing_section_id' => $sealB2Id,
-                'bundle_description'          => 'Updated stitched Vol 1',
             ], $corrDocs, '127.0.0.1');
 
             $detailsAfterCorr = CaseRegistrationService::getRegisteredCaseDetails($pdo, $cfSectionId, $case1Id);
+            $preservedDocIds = array_map(static fn (array $d): int => (int) $d['document_id'], $detailsAfterCorr['documents']);
+            $originalDocIdsPreserved = count(array_intersect($docIdsBeforeCorr = array_map(static fn (array $d): int => (int) $d['document_id'], $details1['documents']), $preservedDocIds)) === 3;
             $this->assertTrue(
                 $newVer === 2
                 && $detailsAfterCorr['case']['case_type'] === 'FAMILY'
                 && (int) $detailsAfterCorr['case']['intended_sealing_section_id'] === $sealB2Id
+                && (int) $detailsAfterCorr['bundle']['bundle_id'] === $bundle1Id
+                && $detailsAfterCorr['bundle']['bundle_reference_number'] === $reg1['bundle_reference_number']
+                && $originalDocIdsPreserved
                 && count($detailsAfterCorr['documents']) === 4,
-                'P5-Corr-01: Pre-dispatch correction updates allowed fields and appends new document'
+                'P5-Corr-01: Pre-dispatch correction updates allowed fields, appends new document, and preserves bundle & doc identities'
             );
             $this->assertTrue(
                 count($detailsAfterCorr['index_versions']) === 2
@@ -551,7 +711,7 @@ PHP;
                 'P5-Aud-01/02: Registration, bundle, index, correction, and duplicate-rejection audits created'
             );
 
-            // Out-of-scope record check (non-Common-Filing registered case rejected)
+            // Out-of-scope record check (non-Common-Filing registered case with single bundle rejected)
             $otherSecCaseId = (int) $pdo->query(
                 "INSERT INTO cases (
                     temporary_case_number, case_type, case_title, filing_date,
@@ -563,6 +723,16 @@ PHP;
                     (SELECT staff_id FROM users WHERE user_id = $caUid), $sealAId, $benchAId, $caUid
                  ) RETURNING case_id"
             )->fetchColumn();
+            $otherSecTeId = (int) $pdo->query("INSERT INTO tracked_entities (entity_kind) VALUES ('CASE_BUNDLE') RETURNING tracked_entity_id")->fetchColumn();
+            $pdo->exec(
+                "INSERT INTO case_bundles (
+                    tracked_entity_id, case_id, bundle_reference_number,
+                    bundle_registration_date, responsible_court_id, current_section_id, created_by
+                 ) VALUES (
+                    $otherSecTeId, $otherSecCaseId, 'JT-BND-OOS-$otherSecCaseId',
+                    '$todayIst', $courtAId, $benchAId, $caUid
+                 )"
+            );
             $this->assertTrue(
                 CaseRegistrationService::getRegisteredCaseDetails($pdo, $cfSectionId, $otherSecCaseId) === null,
                 'P5-Sec-08a: Out-of-scope case excluded from Common Filing case details service'
@@ -573,7 +743,7 @@ PHP;
             $sqliCases = CaseRegistrationService::listRegisteredCases($pdo, $cfSectionId, ['search' => "' OR '1'='1"]);
             $sqliDocs = DocumentIndexService::listPaginatedDocumentIndexEntries($pdo, $cfSectionId, ['search' => "' OR '1'='1"]);
             $this->assertTrue(
-                ($metricsAfter['total_cases'] - $metricsBefore['total_cases']) === 2
+                ($metricsAfter['total_cases'] - $metricsBefore['total_cases']) === 3
                 && ($metricsAfter['registered_documents'] - $metricsBefore['registered_documents']) === 5
                 && $sqliCases['total'] === 0
                 && $sqliDocs['total'] === 0,
@@ -658,6 +828,19 @@ PHP;
                 && $cfDocsHttp['status'] === 200
                 && $cfActHttp['status'] === 200,
                 'P5-UI-01: All Common Filing Phase 05 routes render HTTP 200 with full navigation'
+            );
+
+            $this->assertTrue(
+                str_contains($cfCreateHttp['body'], 'New Case Registration')
+                && str_contains($cfCreateHttp['body'], 'Register Case')
+                && !str_contains($cfCreateHttp['body'], 'volume_number')
+                && !str_contains($cfCreateHttp['body'], 'Volume 1')
+                && !str_contains($cfCreateHttp['body'], 'bundle_reference_number')
+                && !str_contains($cfCreateHttp['body'], 'bundle_description')
+                && !str_contains($cfViewHttp['body'], 'Volume ')
+                && !str_contains($cfViewHttp['body'], 'Internal Case ID')
+                && !str_contains($cfEditHttp['body'], 'bundle_description'),
+                'P5-UI-02: Registration, View, and Edit pages omit all volume and manual bundle fields'
             );
 
             $this->assertTrue(

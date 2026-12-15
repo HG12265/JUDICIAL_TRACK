@@ -88,7 +88,7 @@ Immutable internal case identity (`case_id`) preserving `temporary_case_number` 
 - **Protection:** `BEFORE DELETE` trigger blocks deletion.
 
 ### `case_bundles`
-Physical case bundle volumes linked to `cases` (`UNIQUE (case_id, volume_number)`) and `tracked_entities` (`CASE_BUNDLE`). Tracks last verified custody (`current_section_id`, `current_table_id`, `current_custodian_staff_id`, `current_movement_status`), optional `bundle_description`, and storage summary.
+Single physical case bundle per case (`uq_case_bundles_one_bundle_per_case` `UNIQUE (case_id)`) linked to `tracked_entities` (`CASE_BUNDLE`). Automatically created during case registration with an internal bundle reference (`JT-BND-...`), tracking last verified custody (`current_section_id`, `current_table_id`, `current_custodian_staff_id`, `current_movement_status`) and storage summary (`volume_number` was permanently removed in Migration `013`; nullable legacy `bundle_description` is unused by active workflows).
 - **Protection:** `BEFORE DELETE` trigger blocks deletion.
 
 ### `document_types`

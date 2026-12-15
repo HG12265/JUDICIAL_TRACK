@@ -28,7 +28,8 @@ JUDICIAL TRACK follows a **Three-Tier Web Architecture**:
 
 ## 3. Business Rules Status
 
-### Supported at Database Level (Phases 02–05)
+### Supported at Database Level (Phases 02–05 + Corrections)
+- Strictly one physical case bundle per case (`uq_case_bundles_one_bundle_per_case` in `013_enforce_single_bundle_per_case.sql`, removing `volume_number` and multi-volume constraints).
 - Single active role and single active organisational assignment per user (`uq_user_assignments_one_active_per_user` in `011_enforce_single_active_assignment.sql`), preserving historical revoked rows.
 - Common Filing initial case registration links to intended destination court and `intended_sealing_section_id`, registering organisation scope (`registered_section_id`, `registered_table_id`), and `submission_token` duplicate-submission protection (`012_phase05_case_registration_fields.sql`), while physical custody remains at Common Filing (`current_movement_status = 'REGISTERED'`).
 - Single district-level Common Filing Section (`uq_sections_single_district_type`).

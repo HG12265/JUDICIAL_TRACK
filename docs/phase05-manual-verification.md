@@ -1,6 +1,6 @@
 # JUDICIAL TRACK — Phase 05 Manual Verification Guide
 
-**Scope:** Verify Common Filing Section Case Registration, Destination Court & Sealing Section validation, Physical Bundle registration, Individual Document registration, Versioned Document Index, Initial Physical Custody retention, Pre-Dispatch Registration Corrections, and Audit Trail.
+**Scope:** Verify Common Filing Section Case Registration, Destination Court & Sealing Section validation, Automatic Single Physical Bundle Creation (**ONE CASE = ONE PHYSICAL BUNDLE = ONE UNIQUE BUNDLE QR CODE**), Individual Document Registration, Versioned Document Index, Initial Physical Custody retention, Pre-Dispatch Registration Corrections, and Audit Trail.
 
 > Do **not** commit credentials or enter passwords in documentation. Create synthetic test users interactively through the Super Admin Console or in `judicial_track_test`.
 
@@ -43,7 +43,7 @@ Clear the environment override when finished:
 Remove-Item Env:JUDICIAL_TRACK_DB_PROFILE -ErrorAction SilentlyContinue
 ```
 
-- **Expected Result:** `php scripts/migrate.php --env=dev` and `--env=test` report `Status=SUCCESS` with Migration `012_phase05_case_registration_fields.sql` applied.
+- **Expected Result:** `php scripts/migrate.php --env=dev` and `--env=test` report `Status=SUCCESS` with Migration `013_enforce_single_bundle_per_case.sql` applied.
 
 ---
 
@@ -67,7 +67,7 @@ Remove-Item Env:JUDICIAL_TRACK_DB_PROFILE -ErrorAction SilentlyContinue
    - Choose single role **Common Filing Staff (`COMMON_FILING`)**.
    - Optionally select a Common Filing physical work table.
    - Set an initial password interactively and submit.
-- **Expected Result:** User holds strictly one active `COMMON_FILING_STAFF` assignment scoped to `DIST-COMMON-FILING` (migration `011` and single-role enforcement remain active).
+- **Expected Result:** User holds strictly one active `COMMON_FILING_STAFF` assignment scoped to `DIST-COMMON-FILING` (single-role enforcement active).
 
 ---
 
@@ -84,9 +84,9 @@ Remove-Item Env:JUDICIAL_TRACK_DB_PROFILE -ErrorAction SilentlyContinue
 
 ---
 
-## 6–12. Registering a Case, Destination Court, Physical Bundle & Individual Documents
+## 6–12. Registering a Case with Automatic Single Physical Bundle
 
-1. Click **Register New Case** (`/filing/cases/create.php`).
+1. Click **Register New Case** (`/filing/cases/create.php`). Confirm page title is **New Case Registration** and contains sections **A** through **D** only (no manual bundle number, bundle description, or volume fields).
 2. **Section A (Basic Case Information):**
    - Enter a unique Temporary Case Number (e.g., `TMP/2026/SYN-001`).
    - Select Case Type (e.g., `Civil Suit / Original Petition`).
@@ -95,16 +95,14 @@ Remove-Item Env:JUDICIAL_TRACK_DB_PROFILE -ErrorAction SilentlyContinue
 3. **Section B (Destination Court Allocation):**
    - Select the configured active Destination Court from Step 3.
    - **Expected Result:** The court's active Sealing Section is automatically retrieved and displayed; custody notice confirms physical custody stays in Common Filing.
-4. **Section C (Physical Bundle Information):**
-   - Enter a unique Bundle Reference Number (e.g., `BND-2026-SYN-001`) and optional Bundle Description.
-5. **Section D (Individual Physical Documents):**
+4. **Section C (Individual Document Information):**
    - Add multiple documents using **+ Add Document** (e.g., Plaint — 12 pages Order `1`, Notes Paper — 4 pages Order `2`, Vakalatnama — 2 pages Order `3`).
    - Test **Remove Draft** on a newly added 4th draft row before submitting.
-6. **Section E (Review and Confirmation):**
+5. **Section D (Review & Confirmation):**
    - Click **Preview Review Summary**.
-   - Inspect the populated summary table (Temporary Case Number, Court, Sealing Section, Bundle Reference, Documents, `Pending (Phase 06)` QR indicators).
-   - Check the confirmation checkbox and click **Confirm & Register Case**.
-- **Expected Result:** Atomic registration completes and redirects to `/filing/cases/view.php?id=<case_id>` with a success banner.
+   - Inspect the populated summary table (Temporary Case Number, Court, Sealing Section, `Physical Bundle: Auto-created single bundle (QR Pending)`, Documents, `Pending (Phase 06)` QR indicators).
+   - Check the confirmation checkbox and click **Register Case**.
+- **Expected Result:** Atomic registration creates the case, **automatically creates its single physical bundle (`JT-BND-...`)**, creates the 3 documents and Index Version `v1`, and redirects to `/filing/cases/view.php?id=<case_id>` with a success banner.
 
 ---
 
@@ -112,9 +110,9 @@ Remove-Item Env:JUDICIAL_TRACK_DB_PROFILE -ErrorAction SilentlyContinue
 
 1. Open **Registered Cases** (`/filing/cases/index.php`):
    - Search by temporary case number, filter by Destination Court, Filing Date, or Status.
-   - **Expected Result:** Displays the newly registered case, document count (`3`), `REGISTERED` status, and links to Details / Correct.
+   - **Expected Result:** Displays the newly registered case, its auto-assigned internal Bundle Reference (`JT-BND-...`), document count (`3`), `REGISTERED` status, and no volume labels.
 2. Open **Details** (`/filing/cases/view.php?id=<case_id>`):
-   - **Expected Result:** Displays `Permanent Case Number Status: Not Assigned (Pending Scrutiny)`, Intended Court & Sealing Section, `Current Physical Custody: Common Filing Section` (`REGISTERED`), `Operational Dispatch / Receipt Events Recorded: 0`, Bundle `QR GENERATION: PENDING (PHASE 06)`, Individual QR `PENDING`, Index Version `v1`, Custody History (`INITIAL_REGISTRATION`), and Audit Trail.
+   - **Expected Result:** Displays `Permanent Case Number Status: Not Assigned (Pending Scrutiny)`, Intended Court & Sealing Section, compact **Physical Case Bundle Summary** (`Internal Bundle Reference`, `Current Physical Custody: Common Filing Section`, `Registered Documents`, `Bundle QR Status: PENDING`), `Operational Dispatch / Receipt Events Recorded: 0`, Individual QR `PENDING`, Index Version `v1`, Custody History (`INITIAL_REGISTRATION`), and Audit Trail.
 3. Open **Document Index** (`/filing/documents/index.php`):
    - **Expected Result:** Lists all 3 documents indexed under `v1` with IST registration timestamps, order, page counts, and `PENDING` QR badges.
 
@@ -125,7 +123,7 @@ Remove-Item Env:JUDICIAL_TRACK_DB_PROFILE -ErrorAction SilentlyContinue
 1. **Duplicate Temporary Case Number:** Attempt to register a second case with `TMP/2026/SYN-001`.
    - **Expected Result:** Rejected with an inline duplicate error; `DUPLICATE_REGISTRATION_REJECTED` logged in audit trail; zero new rows created.
 2. **Invalid Destination Selection:** Select the court from Step 3 that has **no** active Sealing Section.
-   - **Expected Result:** UI displays a configuration error banner and disables **Confirm & Register Case**; server POST tampering also rejects cleanly.
+   - **Expected Result:** UI displays a configuration error banner and disables **Register Case**; server POST tampering also rejects cleanly.
 3. **Unauthorised Role Access:** Sign in as Court Admin, Section Staff, or Table Staff and attempt to open `/filing/cases/create.php` (even for the selected destination court).
    - **Expected Result:** Returns `HTTP 403 Forbidden` and logs `ACCESS_DENIED_WORKSPACE_ROUTE`.
 
@@ -134,15 +132,15 @@ Remove-Item Env:JUDICIAL_TRACK_DB_PROFILE -ErrorAction SilentlyContinue
 ## 19–20. Pre-Dispatch Registration Corrections & Audit History
 
 1. On `/filing/cases/view.php?id=<case_id>`, click **Correct Pre-Dispatch Registration** (`/filing/cases/edit.php?id=<case_id>`).
-2. Confirm `Temporary Case Number` and `Bundle Reference Number` are locked read-only.
+2. Confirm `Temporary Case Number` and `Auto-Assigned Bundle Reference` are locked read-only and no volume/manual bundle inputs appear.
 3. Enter a **Correction Reason** (e.g., `Added missed annexure and adjusted page count`), update the title or add a 4th document, check the confirmation box, and click **Save Correction & Create New Index Version**.
-   - **Expected Result:** Redirects to Case Details showing **Document Index Version History** with `Version v2 (Current Active Index)` and `Version v1 (Historical Snapshot)` preserved intact.
+   - **Expected Result:** Redirects to Case Details showing **Document Index Version History** with `Version v2 (Current Active Index)` and `Version v1 (Historical Snapshot)` preserved intact, and the original `JT-BND-...` bundle reference unchanged.
 4. Open **Common Filing Activity** (`/filing/activity.php`) or Super Admin **Audit Logs** (`/admin/audit/index.php`):
    - **Expected Result:** Records `CASE_REGISTERED`, `BUNDLE_REGISTERED`, `DOCUMENT_REGISTERED`, `DOCUMENT_INDEX_CREATED`, `CASE_REGISTRATION_CORRECTED`, `DOCUMENT_INDEX_REVISED`, and `DUPLICATE_REGISTRATION_REJECTED`.
 
 ---
 
-## 21–24. PostgreSQL Schema Verification Queries (`psql`)
+## 21–25. PostgreSQL Schema Verification Queries (`psql`)
 
 Run these queries in your target database (`judicial_track_test` or `judicial_track_dev`) replacing `<TEMP_CASE_NO>`:
 
@@ -157,7 +155,7 @@ WHERE temporary_case_number = '<TEMP_CASE_NO>';
 - **Expected:** `permanent_case_number IS NULL`, `permanent_number_year IS NULL`, `case_status_code = 'TEMP_REGISTERED'`, `intended_sealing_section_id` set, `registered_section_id` = `DIST-COMMON-FILING` section ID.
 
 ```sql
--- 2. Verify Initial Physical Custody Remains in Common Filing (Not Destination Court / Not IN_TRANSIT)
+-- 2. Verify Exactly One Auto-Generated Physical Bundle & Zero Multi-Bundle Conflicts
 SELECT cb.bundle_id, cb.bundle_reference_number, cb.responsible_court_id,
        s.section_code AS current_custody_section, cb.current_movement_status,
        cb.last_verified_at AT TIME ZONE 'Asia/Kolkata' AS last_verified_ist
@@ -165,32 +163,52 @@ FROM case_bundles cb
 JOIN cases c ON c.case_id = cb.case_id
 LEFT JOIN sections s ON s.section_id = cb.current_section_id
 WHERE c.temporary_case_number = '<TEMP_CASE_NO>';
+
+-- Confirm 1:1 constraint uq_case_bundles_one_bundle_per_case exists and volume_number column is removed
+SELECT conname, pg_get_constraintdef(oid)
+FROM pg_constraint
+WHERE conrelid = 'case_bundles'::regclass
+  AND conname = 'uq_case_bundles_one_bundle_per_case';
 ```
-- **Expected:** `current_custody_section = 'DIST-COMMON-FILING'`, `current_movement_status = 'REGISTERED'`.
+- **Expected:** Returns 1 bundle row with `bundle_reference_number` (`JT-BND-...`), `current_custody_section = 'DIST-COMMON-FILING'`, `current_movement_status = 'REGISTERED'`, and `UNIQUE (case_id)` constraint verified.
 
 ```sql
--- 3. Verify Zero Dispatch Movements & Zero Receipts Exist
-SELECT COUNT(*) AS movement_count
-FROM movements m
-WHERE m.tracked_entity_id IN (
-    SELECT cb.tracked_entity_id FROM case_bundles cb JOIN cases c ON c.case_id = cb.case_id WHERE c.temporary_case_number = '<TEMP_CASE_NO>'
-    UNION
-    SELECT d.tracked_entity_id FROM documents d JOIN cases c ON c.case_id = d.case_id WHERE c.temporary_case_number = '<TEMP_CASE_NO>'
-);
+-- 3. Verify Direct Duplicate Bundle Insert Is Rejected (Rolled-Back Test)
+BEGIN;
+INSERT INTO case_bundles (
+    tracked_entity_id, case_id, bundle_reference_number,
+    bundle_registration_date, responsible_court_id, created_by
+)
+SELECT
+    (SELECT tracked_entity_id FROM tracked_entities ORDER BY tracked_entity_id DESC LIMIT 1),
+    cb.case_id,
+    'TEST-DUP-BUNDLE-CHK',
+    CURRENT_DATE,
+    cb.responsible_court_id,
+    cb.created_by
+FROM case_bundles cb
+LIMIT 1;
+ROLLBACK;
 ```
-- **Expected:** `movement_count = 0`.
+- **Expected:** Fails with `ERROR: duplicate key value violates unique constraint "uq_case_bundles_one_bundle_per_case"` (`SQLSTATE 23505`).
 
 ```sql
--- 4. Verify QR Generation Remains Pending (0 Active QR Codes)
-SELECT COUNT(*) AS qr_count
-FROM qr_codes q
-WHERE q.tracked_entity_id IN (
-    SELECT cb.tracked_entity_id FROM case_bundles cb JOIN cases c ON c.case_id = cb.case_id WHERE c.temporary_case_number = '<TEMP_CASE_NO>'
-    UNION
-    SELECT d.tracked_entity_id FROM documents d JOIN cases c ON c.case_id = d.case_id WHERE c.temporary_case_number = '<TEMP_CASE_NO>'
-);
+-- 4. Verify Zero Dispatch Movements & Zero QR Codes Exist
+SELECT
+    (SELECT COUNT(*) FROM movements m
+     WHERE m.tracked_entity_id IN (
+         SELECT cb.tracked_entity_id FROM case_bundles cb JOIN cases c ON c.case_id = cb.case_id WHERE c.temporary_case_number = '<TEMP_CASE_NO>'
+         UNION
+         SELECT d.tracked_entity_id FROM documents d JOIN cases c ON c.case_id = d.case_id WHERE c.temporary_case_number = '<TEMP_CASE_NO>'
+     )) AS movement_count,
+    (SELECT COUNT(*) FROM qr_codes q
+     WHERE q.tracked_entity_id IN (
+         SELECT cb.tracked_entity_id FROM case_bundles cb JOIN cases c ON c.case_id = cb.case_id WHERE c.temporary_case_number = '<TEMP_CASE_NO>'
+         UNION
+         SELECT d.tracked_entity_id FROM documents d JOIN cases c ON c.case_id = d.case_id WHERE c.temporary_case_number = '<TEMP_CASE_NO>'
+     )) AS qr_count;
 ```
-- **Expected:** `qr_count = 0`.
+- **Expected:** `movement_count = 0` and `qr_count = 0`.
 
 ```sql
 -- 5. Verify Document Index Version History Preserved
@@ -207,7 +225,7 @@ ORDER BY div.version_number ASC;
 
 ---
 
-## 25. Running the Complete Automated Regression Suite
+## 26. Running the Complete Automated Regression Suite
 
 ```powershell
 php scripts/migrate.php --env=dev
@@ -216,4 +234,4 @@ php scripts/reconcile_assignments.php --env=dev
 php tests/run_all.php
 ```
 
-- **Expected Result:** All Phase 02 homepage/DB tests, Phase 03 authentication/RBAC/admin tests, Phase 04 workspace/single-role tests, and Phase 05 Common Filing registration/bundle/document/index/custody/correction/security tests pass with **0 failures**.
+- **Expected Result:** All Phase 02 homepage/DB tests, Phase 03 authentication/RBAC/admin tests, Phase 04 workspace/single-role tests, and Phase 05 single-bundle Common Filing registration/bundle/document/index/custody/correction/security tests pass with **0 failures**.

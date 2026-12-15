@@ -43,7 +43,6 @@ $formValues = [
     'registration_remarks'        => (string) ($_POST['registration_remarks'] ?? ($case['registration_remarks'] ?? '')),
     'court_id'                    => (string) ($_POST['court_id'] ?? $case['original_court_id']),
     'intended_sealing_section_id' => (string) ($_POST['intended_sealing_section_id'] ?? ($case['intended_sealing_section_id'] ?? '')),
-    'bundle_description'          => (string) ($_POST['bundle_description'] ?? ($bundle['bundle_description'] ?? '')),
 ];
 
 $draftDocs = $_POST['documents'] ?? array_map(static fn (array $d): array => [
@@ -97,7 +96,7 @@ WorkspaceLayout::begin('Correct Registration: ' . $case['temporary_case_number']
     </div>
 <?php else: ?>
     <div class="alert alert-warning">
-        <strong>Provisional Identifier Policy:</strong> Immutable internal IDs (<span class="mono">case_id #<?= e($case['case_id']) ?></span>, <span class="mono">bundle_id #<?= e($bundle['bundle_id']) ?></span>), Temporary Case Number (<span class="mono"><?= e($case['temporary_case_number']) ?></span>), and Bundle Reference (<span class="mono"><?= e($bundle['bundle_reference_number']) ?></span>) remain locked against arbitrary overwriting pending official renumbering procedures, and registered documents cannot be hard-deleted.
+        <strong>Provisional Identifier Policy:</strong> Each case maintains a single automatically assigned physical bundle (<span class="mono"><?= e($bundle['bundle_reference_number']) ?></span>). The Temporary Case Number (<span class="mono"><?= e($case['temporary_case_number']) ?></span>) and Bundle Reference remain locked during standard edits, and registered documents cannot be hard-deleted.
     </div>
 
     <form method="post" action="/filing/cases/edit.php?id=<?= e($caseId) ?>" data-filing-form>
@@ -130,7 +129,7 @@ WorkspaceLayout::begin('Correct Registration: ' . $case['temporary_case_number']
                     </div>
 
                     <div class="form-field">
-                        <label class="form-label">Bundle Reference Number (Locked)</label>
+                        <label class="form-label">Auto-Assigned Bundle Reference (Locked)</label>
                         <input class="form-input mono" type="text" readonly value="<?= e($bundle['bundle_reference_number']) ?>">
                     </div>
 
@@ -178,14 +177,9 @@ WorkspaceLayout::begin('Correct Registration: ' . $case['temporary_case_number']
                         <input class="form-input" type="text" id="case_title" name="case_title" maxlength="255" required value="<?= e($formValues['case_title']) ?>">
                     </div>
 
-                    <div class="form-field">
+                    <div class="form-field form-field-full">
                         <label class="form-label" for="party_summary">Party Information (Optional)</label>
                         <input class="form-input" type="text" id="party_summary" name="party_summary" maxlength="255" value="<?= e($formValues['party_summary']) ?>">
-                    </div>
-
-                    <div class="form-field">
-                        <label class="form-label" for="bundle_description">Bundle Description (Optional)</label>
-                        <input class="form-input" type="text" id="bundle_description" name="bundle_description" maxlength="2000" value="<?= e($formValues['bundle_description']) ?>">
                     </div>
 
                     <div class="form-field form-field-full">
@@ -258,7 +252,7 @@ WorkspaceLayout::begin('Correct Registration: ' . $case['temporary_case_number']
                                     </td>
                                     <td>
                                         <?php if ($isExisting): ?>
-                                            <span class="form-help mono">Doc #<?= e($docRow['document_id']) ?> (Locked)</span>
+                                            <span class="form-help">Registered (Locked)</span>
                                         <?php else: ?>
                                             <button type="button" class="btn btn-danger-outline btn-sm" data-remove-doc>Remove Draft</button>
                                         <?php endif; ?>

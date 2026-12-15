@@ -37,7 +37,7 @@ erDiagram
     tracked_entities ||--o{ qr_codes : "carries token"
     qr_codes ||--o{ qr_print_history : "reprints"
 
-    cases ||--o{ case_bundles : "contains volumes"
+    cases ||--|| case_bundles : "one physical bundle"
     case_bundles ||--o{ documents : "contains ordered"
     document_types ||--o{ documents : "classifies"
     documents ||--o{ document_copies : "copied as"

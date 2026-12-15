@@ -64,13 +64,13 @@ WorkspaceLayout::begin('Common Filing Dashboard', 'dashboard', $authUser, Worksp
     <article class="stat-card">
         <div class="stat-label">Physical Bundles</div>
         <div class="stat-value"><?= e($caseMetrics['registered_bundles']) ?></div>
-        <div class="stat-note">In Common Filing initial custody</div>
+        <div class="stat-note">One physical bundle per case (Common Filing custody)</div>
     </article>
 
     <article class="stat-card">
         <div class="stat-label">Individual Documents</div>
         <div class="stat-value"><?= e($caseMetrics['registered_documents']) ?></div>
-        <div class="stat-note">Indexed inside registered bundles</div>
+        <div class="stat-note">Indexed inside single case bundles</div>
     </article>
 
     <article class="stat-card">

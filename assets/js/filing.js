@@ -218,8 +218,6 @@
         var dateEl = document.getElementById('filing_date');
         var titleEl = document.getElementById('case_title');
         var partyEl = document.getElementById('party_summary');
-        var bundleRefEl = document.getElementById('bundle_reference_number');
-        var bundleDescEl = document.getElementById('bundle_description');
 
         setSummaryText('rev-temp-no', tempEl ? tempEl.value.trim().toUpperCase() : '');
         setSummaryText('rev-case-type', typeEl && typeEl.selectedIndex >= 0 ? typeEl.options[typeEl.selectedIndex].text : '');
@@ -228,8 +226,6 @@
         setSummaryText('rev-party', partyEl && partyEl.value.trim() ? partyEl.value.trim() : 'Not Specified');
         setSummaryText('rev-court', courtSelect && courtSelect.selectedIndex >= 0 && courtSelect.value ? courtSelect.options[courtSelect.selectedIndex].text : 'Not Selected');
         setSummaryText('rev-sealing', sealingSelect && sealingSelect.selectedIndex >= 0 && sealingSelect.value ? sealingSelect.options[sealingSelect.selectedIndex].text : 'Not Selected');
-        setSummaryText('rev-bundle-ref', bundleRefEl ? bundleRefEl.value.trim().toUpperCase() : '');
-        setSummaryText('rev-bundle-desc', bundleDescEl && bundleDescEl.value.trim() ? bundleDescEl.value.trim() : '—');
 
         var revDocBody = document.getElementById('rev-docs-tbody');
         if (revDocBody && docTbody) {
