@@ -105,10 +105,10 @@ Physical document copies prepared by Copy Section, referencing `original_documen
 Versioned index snapshots per bundle (`uq_doc_index_single_current` ensures one active index version while preserving historical index revisions).
 
 ### `qr_codes`
-Stores opaque unique QR tokens (`qr_token`, `length >= 16`, no confidential case content encoded) linked to `tracked_entities`. Partial unique index `uq_qr_codes_active_entity` allows at most one `ACTIVE` QR token per entity while retaining superseded/revoked history.
+Stores opaque CSPRNG QR tokens (`qr_token`, `JT1-` + 40 uppercase hex chars, no confidential case content encoded) linked to `tracked_entities`. Partial unique index `uq_qr_codes_active_entity` allows at most one `ACTIVE` QR token per entity while retaining superseded/revoked history. Phase 06 (`014_phase06_qr_label_management.sql`) adds issuing Common Filing scope (`issued_section_id`, `issued_table_id`) and explicit staff physical-labelling confirmation (`label_affixed`, `label_affixed_by`, `label_affixed_at`, `label_affix_notes`). Protected against `DELETE` by `trg_qr_codes_no_delete`.
 
 ### `qr_print_history`
-Audit trail of initial QR label prints and authorised reprints (`UNIQUE (qr_id, print_sequence)`).
+Append-only audit trail of initial QR label print requests, authorised reprints, and explicit physical label affixation confirmations (`UNIQUE (qr_id, print_sequence)`, `event_kind IN ('PRINT_REQUESTED', 'REPRINT_REQUESTED', 'LABEL_AFFIXED_CONFIRMED')`, `scope_label`). Protected against `UPDATE` and `DELETE` by `trg_qr_print_history_immutable`.
 
 ---
 

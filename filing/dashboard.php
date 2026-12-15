@@ -11,6 +11,7 @@ require_once dirname(__DIR__) . '/includes/services/OrganisationService.php';
 require_once dirname(__DIR__) . '/includes/services/WorkspaceScopeService.php';
 require_once dirname(__DIR__) . '/includes/services/DocumentIndexService.php';
 require_once dirname(__DIR__) . '/includes/services/CaseRegistrationService.php';
+require_once dirname(__DIR__) . '/includes/services/QrCodeService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -24,6 +25,7 @@ $cfSectionId = (int) $active['section_id'];
 $commonFiling = OrganisationService::getCommonFilingSection($pdo);
 $orgMetrics = WorkspaceScopeService::getCommonFilingMetrics($pdo, $cfSectionId);
 $caseMetrics = CaseRegistrationService::getDashboardMetrics($pdo, $cfSectionId);
+$qrMetrics = QrCodeService::getDashboardQrMetrics($pdo, $cfSectionId);
 $recentCases = CaseRegistrationService::listRegisteredCases($pdo, $cfSectionId, [], 1, 8);
 $courtsPreview = WorkspaceScopeService::listActiveCourtDestinations($pdo, '', '', 1, 8);
 
@@ -44,6 +46,9 @@ WorkspaceLayout::begin('Common Filing Dashboard', 'dashboard', $authUser, Worksp
     </div>
     <div class="table-actions">
         <a class="btn btn-primary" href="/filing/cases/create.php">+ Register New Case</a>
+        <?php if (AccessControl::hasPermission($authUser, 'QR_ISSUE_AND_PRINT')): ?>
+            <a class="btn btn-gold" href="/filing/qr/index.php">QR Code Management</a>
+        <?php endif; ?>
         <a class="btn btn-secondary" href="/filing/cases/index.php">Registered Cases</a>
     </div>
 </div>
@@ -74,9 +79,12 @@ WorkspaceLayout::begin('Common Filing Dashboard', 'dashboard', $authUser, Worksp
     </article>
 
     <article class="stat-card">
-        <div class="stat-label">Awaiting QR Generation</div>
-        <div class="stat-value"><?= e($caseMetrics['awaiting_qr_entities']) ?></div>
-        <div class="stat-note">Bundles &amp; documents pending Phase 06 QR</div>
+        <div class="stat-label">Bundles &amp; Docs With QR</div>
+        <div class="stat-value"><?= e($qrMetrics['bundles_with_qr']) ?> / <?= e($qrMetrics['docs_with_qr']) ?></div>
+        <div class="stat-note">
+            <?= e($qrMetrics['cases_awaiting_qr']) ?> cases awaiting bundle QR &middot;
+            <?= e($qrMetrics['docs_awaiting_qr']) ?> docs pending QR
+        </div>
     </article>
 
     <article class="stat-card">

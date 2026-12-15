@@ -18,6 +18,7 @@ $authUser = AccessControl::requireActiveWorkspace($pdo, 'COMMON_FILING_STAFF', '
 
 $active = $authUser['active_assignment'];
 $cfSectionId = (int) $active['section_id'];
+$canQrPrint = AccessControl::hasPermission($authUser, 'QR_ISSUE_AND_PRINT');
 
 $filters = [
     'search'    => Validator::cleanString($_GET['search'] ?? '', 100),
@@ -50,7 +51,7 @@ WorkspaceLayout::begin('Registered Cases', 'cases', $authUser, WorkspaceNav::fil
 <div class="page-header">
     <div>
         <h1 class="page-title">Common Filing Registered Cases</h1>
-        <p class="page-subtitle">Search and inspect cases, physical bundles, and initial custody registered through the Common Filing Section.</p>
+        <p class="page-subtitle">Search registered Common Filing cases, inspect full case details, or open printable Bundle &amp; Document QR sheets in one click.</p>
     </div>
     <a class="btn btn-primary btn-sm" href="/filing/cases/create.php">+ Register New Case</a>
 </div>
@@ -156,8 +157,20 @@ WorkspaceLayout::begin('Registered Cases', 'cases', $authUser, WorkspaceNav::fil
                                 <td>
                                     <div class="table-actions">
                                         <a class="btn btn-secondary btn-sm" href="/filing/cases/view.php?id=<?= e($row['case_id']) ?>">Details</a>
-                                        <?php if ($row['current_movement_status'] === 'REGISTERED' && $row['permanent_case_number'] === null): ?>
-                                            <a class="btn btn-secondary btn-sm" href="/filing/cases/edit.php?id=<?= e($row['case_id']) ?>">Correct</a>
+                                        <?php if ($canQrPrint): ?>
+                                            <?php
+                                            $bundleHasQr = !empty($row['bundle_has_qr']) && $row['bundle_has_qr'] !== 'f';
+                                            $needsPrep = !$bundleHasQr || ((int) ($row['missing_doc_qr_count'] ?? 0) > 0);
+                                            ?>
+                                            <form method="post" action="/filing/qr/print.php" class="inline-form">
+                                                <?= SessionManager::csrfField() ?>
+                                                <input type="hidden" name="case_id" value="<?= e($row['case_id']) ?>">
+                                                <input type="hidden" name="mode" value="all_case">
+                                                <?php if ($needsPrep): ?>
+                                                    <input type="hidden" name="prepare_missing" value="1">
+                                                <?php endif; ?>
+                                                <button type="submit" class="btn btn-gold btn-sm">QR Print</button>
+                                            </form>
                                         <?php endif; ?>
                                     </div>
                                 </td>

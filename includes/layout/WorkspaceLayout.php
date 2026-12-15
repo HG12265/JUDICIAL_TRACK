@@ -177,6 +177,7 @@ final class WorkspaceLayout
 
 <script src="/assets/js/admin.js" defer></script>
 <script src="/assets/js/filing.js" defer></script>
+<script src="/assets/js/qr-management.js" defer></script>
 </body>
 </html>
         <?php

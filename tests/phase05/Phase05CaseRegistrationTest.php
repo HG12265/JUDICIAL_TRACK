@@ -432,10 +432,10 @@ PHP;
                 'P5-Cust-05: Permanent case number remains NULL (Not Assigned)'
             );
             $this->assertTrue(
-                $qrTotalForCase === 0
-                && $details1['bundle']['qr_status'] === 'PENDING'
-                && $details1['documents'][0]['qr_status'] === 'PENDING',
-                'P5-Cust-06: Bundle and individual document QR generation remains PENDING'
+                $qrTotalForCase === 4
+                && $details1['bundle']['qr_status'] === 'ISSUED'
+                && $details1['documents'][0]['qr_status'] === 'ISSUED',
+                'P5-Cust-06: Registration atomically issues 1 bundle QR and 3 individual document QRs'
             );
 
             // Validation rejections: temp case no format, duplicate temp case no, duplicate sub token, inactive court, missing sealing, unrelated sealing

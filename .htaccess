@@ -8,7 +8,7 @@ Options -Indexes
     Require all denied
 </FilesMatch>
 
-<FilesMatch "^router\.php$">
+<FilesMatch "^(router\.php|composer\.(json|lock))$">
     Require all denied
 </FilesMatch>
 
@@ -17,3 +17,4 @@ Options -Indexes
 </FilesMatch>
 
 RedirectMatch 403 ^/(config|database|includes|scripts|tests|docs)/.*$
+RedirectMatch 403 ^/vendor/.*$

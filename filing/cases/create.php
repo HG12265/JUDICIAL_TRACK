@@ -18,6 +18,7 @@ $authUser = AccessControl::requireActiveWorkspace($pdo, 'COMMON_FILING_STAFF', '
 AccessControl::requirePermission($pdo, $authUser, 'CASE_REGISTER_TEMPORARY');
 AccessControl::requirePermission($pdo, $authUser, 'BUNDLE_MANAGE');
 AccessControl::requirePermission($pdo, $authUser, 'DOCUMENT_MANAGE');
+AccessControl::requirePermission($pdo, $authUser, 'QR_ISSUE_AND_PRINT');
 
 $active = $authUser['active_assignment'];
 $activeCourts = CaseRegistrationService::listActiveCourtsWithSealing($pdo);
@@ -61,9 +62,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
         SessionManager::setFlash(
             'success',
-            'Case "' . $result['temporary_case_number'] . '" registered cleanly with its automatic physical bundle "' . $result['bundle_reference_number'] . '" and ' . count($result['document_ids']) . ' document(s). Initial custody remains with Common Filing Section (QR generation pending Phase 06).'
+            'Case registered successfully. Bundle and document QR codes have been generated.'
         );
-        jt_redirect('/filing/cases/view.php?id=' . $result['case_id']);
+        jt_redirect('/filing/cases/index.php');
     } catch (Throwable $e) {
         $error = $e instanceof InvalidArgumentException || $e instanceof RuntimeException
             ? $e->getMessage()
@@ -80,7 +81,7 @@ WorkspaceLayout::begin('New Case Registration', 'cases_create', $authUser, Works
     <div>
         <h1 class="page-title">New Case Registration</h1>
         <p class="page-subtitle">
-            Record temporary filing details, allocate an active destination court &amp; Sealing Section, and register individual physical documents inside the case&rsquo;s automatically generated physical bundle.
+            Record temporary filing details, allocate an active destination court &amp; Sealing Section, and register individual physical documents. One physical bundle and unique QR identities for the bundle and every document are generated automatically upon submission.
         </p>
     </div>
     <a class="btn btn-secondary btn-sm" href="/filing/cases/index.php">&larr; Registered Cases</a>
@@ -90,8 +91,8 @@ WorkspaceLayout::begin('New Case Registration', 'cases_create', $authUser, Works
     <div class="alert alert-error" role="alert"><?= e($error) ?></div>
 <?php endif; ?>
 
-<div class="alert alert-warning">
-    <strong>Single Bundle Policy:</strong> One physical case bundle is created automatically for every registered case. Enter the Temporary Case Number manually (official Salem District Judiciary numbering rules and mandatory party fields await court confirmation). Permanent case numbers are assigned later by Scrutiny; QR codes are generated in Phase 06.
+<div class="alert alert-info">
+    <strong>Automatic Bundle &amp; QR Registration:</strong> One physical case bundle and unique opaque QR identities for the bundle and every individual document are created atomically upon submission. Permanent case numbers are assigned later by the Scrutiny Section.
 </div>
 
 <form method="post" action="/filing/cases/create.php" data-filing-form>
@@ -318,7 +319,7 @@ WorkspaceLayout::begin('New Case Registration', 'cases_create', $authUser, Works
                     <div><strong>Party Summary:</strong> <span id="rev-party"></span></div>
                     <div><strong>Intended Destination Court:</strong> <span id="rev-court"></span></div>
                     <div><strong>Intended Sealing Section:</strong> <span id="rev-sealing"></span></div>
-                    <div><strong>Physical Bundle:</strong> Auto-created single bundle (QR Pending)</div>
+                    <div><strong>Physical Bundle:</strong> Auto-created single bundle &amp; unique bundle QR identity</div>
                     <div><strong>Initial Custody:</strong> Common Filing Section</div>
                 </div>
                 <div class="table-responsive">
@@ -332,12 +333,13 @@ WorkspaceLayout::begin('New Case Registration', 'cases_create', $authUser, Works
             <div class="form-field-full" style="margin-bottom: 16px;">
                 <label>
                     <input type="checkbox" id="confirm_registration_accuracy" name="confirm_registration" value="1" required>
-                    I confirm the entered case details, destination Sealing Section, and individual document list are accurate. One physical bundle will be automatically created with custody remaining at Common Filing Section.
+                    I confirm the entered case details, destination Sealing Section, and individual document list are accurate. One physical bundle and unique QR identities for the bundle and every document will be automatically created with custody remaining at Common Filing Section.
                 </label>
             </div>
 
             <div class="table-actions">
-                <button type="submit" class="btn btn-primary" id="final-submit-btn" disabled>Register Case</button>
+                <button type="submit" class="btn btn-primary" id="final-submit-btn"
+                        data-submitting-text="Registering Case and Creating QR Codes..." disabled>Register Case and Create Bundle &amp; Document QR</button>
                 <a class="btn btn-secondary" href="/filing/dashboard.php">Cancel</a>
             </div>
         </div>

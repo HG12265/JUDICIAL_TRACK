@@ -9,6 +9,7 @@ require_once dirname(__DIR__, 2) . '/includes/auth/AuthService.php';
 require_once dirname(__DIR__, 2) . '/includes/middleware/AccessControl.php';
 require_once dirname(__DIR__, 2) . '/includes/services/DocumentIndexService.php';
 require_once dirname(__DIR__, 2) . '/includes/services/CaseRegistrationService.php';
+require_once dirname(__DIR__, 2) . '/includes/services/QrCodeService.php';
 require_once dirname(__DIR__, 2) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__, 2) . '/includes/layout/WorkspaceLayout.php';
 
@@ -18,6 +19,7 @@ $authUser = AccessControl::requireActiveWorkspace($pdo, 'COMMON_FILING_STAFF', '
 
 $active = $authUser['active_assignment'];
 $cfSectionId = (int) $active['section_id'];
+$canQr = AccessControl::hasPermission($authUser, 'QR_ISSUE_AND_PRINT');
 
 $filters = [
     'search'           => Validator::cleanString($_GET['search'] ?? '', 100),
@@ -50,9 +52,14 @@ WorkspaceLayout::begin('Document Index', 'documents', $authUser, WorkspaceNav::f
 <div class="page-header">
     <div>
         <h1 class="page-title">Common Filing Document Index</h1>
-        <p class="page-subtitle">Browse current indexed documents across registered physical case bundles (individual QR status remains Pending until Phase 06).</p>
+        <p class="page-subtitle">Browse current indexed documents across registered physical case bundles and manage individual document QR identities.</p>
     </div>
-    <a class="btn btn-primary btn-sm" href="/filing/cases/create.php">+ Register New Case</a>
+    <div class="table-actions">
+        <?php if ($canQr): ?>
+            <a class="btn btn-gold btn-sm" href="/filing/qr/index.php">QR Code Management</a>
+        <?php endif; ?>
+        <a class="btn btn-primary btn-sm" href="/filing/cases/create.php">+ Register New Case</a>
+    </div>
 </div>
 
 <section class="panel" aria-labelledby="doc-index-browser-title">
@@ -122,11 +129,12 @@ WorkspaceLayout::begin('Document Index', 'documents', $authUser, WorkspaceNav::f
                             <th>S.No / Order</th>
                             <th>Document Type</th>
                             <th>Document Name</th>
+                            <th>Document Ref</th>
                             <th>Pages</th>
                             <th>Registered At (IST)</th>
                             <th>Registered By</th>
                             <th>QR Status</th>
-                            <th>Action</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -140,11 +148,35 @@ WorkspaceLayout::begin('Document Index', 'documents', $authUser, WorkspaceNav::f
                                 <td class="mono">#<?= e($row['sequence_no']) ?> / Ord <?= e($row['bundle_order_index']) ?></td>
                                 <td><?= e($row['type_name']) ?></td>
                                 <td><strong><?= e($row['document_title']) ?></strong></td>
+                                <td class="mono"><?= e($row['document_reference']) ?></td>
                                 <td class="mono"><?= e($row['page_count'] ?? 'N/A') ?></td>
                                 <td class="mono"><?= e(CaseRegistrationService::formatKolkata((string) $row['created_at'])) ?></td>
                                 <td><?= e($row['registered_by_name']) ?></td>
-                                <td><span class="badge badge-warning"><?= e($row['qr_status']) ?></span></td>
-                                <td><a class="btn btn-secondary btn-sm" href="/filing/cases/view.php?id=<?= e($row['case_id']) ?>">View Case</a></td>
+                                <td>
+                                    <span class="badge <?= $row['qr_status'] === 'GENERATED' ? 'badge-active' : 'badge-warning' ?>">
+                                        <?= e($row['qr_status']) ?>
+                                    </span>
+                                    <?php if ($row['qr_status'] === 'GENERATED'): ?>
+                                        <div class="form-help">
+                                            <?= $row['label_affixed'] ? 'Label Affixed' : 'Label Pending' ?>
+                                        </div>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <div class="table-actions">
+                                        <a class="btn btn-secondary btn-sm" href="/filing/cases/view.php?id=<?= e($row['case_id']) ?>">Case</a>
+                                        <?php if ($canQr && $row['qr_status'] === 'GENERATED'): ?>
+                                            <a class="btn btn-secondary btn-sm" href="/filing/qr/preview.php?type=document&amp;id=<?= e($row['document_id']) ?>">View QR</a>
+                                            <form method="post" action="/filing/qr/print.php" class="inline-form">
+                                                <?= SessionManager::csrfField() ?>
+                                                <input type="hidden" name="case_id" value="<?= e($row['case_id']) ?>">
+                                                <input type="hidden" name="mode" value="document">
+                                                <input type="hidden" name="document_id" value="<?= e($row['document_id']) ?>">
+                                                <button type="submit" class="btn btn-gold btn-sm">Print</button>
+                                            </form>
+                                        <?php endif; ?>
+                                    </div>
+                                </td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>

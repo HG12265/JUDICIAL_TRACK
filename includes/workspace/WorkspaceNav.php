@@ -116,6 +116,13 @@ final class WorkspaceNav
             ],
         ];
 
+        if (AccessControl::hasPermission($authUser, 'QR_ISSUE_AND_PRINT')) {
+            $groups['QR Identity Management'] = [
+                ['key' => 'qr_management', 'label' => 'QR Code Management', 'href' => '/filing/qr/index.php', 'icon' => '&#9638;'],
+                ['key' => 'qr_history', 'label' => 'QR Print History', 'href' => '/filing/qr/history.php', 'icon' => '&#9113;'],
+            ];
+        }
+
         if (AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS')) {
             $groups['Common Filing Audit'] = [
                 ['key' => 'activity', 'label' => 'Common Filing Activity', 'href' => '/filing/activity.php', 'icon' => '&#9776;'],

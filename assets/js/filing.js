@@ -246,7 +246,7 @@
                     typeSel && typeSel.selectedIndex >= 0 ? typeSel.options[typeSel.selectedIndex].text : '—',
                     titleInp ? titleInp.value.trim() : '—',
                     pagesInp && pagesInp.value ? pagesInp.value : 'N/A',
-                    'Pending (Phase 06)'
+                    'Auto-Generated on Save'
                 ];
                 cells.forEach(function (text) {
                     var td = document.createElement('td');
@@ -303,6 +303,10 @@
         submitting = true;
         if (submitBtn) {
             submitBtn.disabled = true;
+            var submittingLabel = submitBtn.getAttribute('data-submitting-text');
+            if (submittingLabel) {
+                submitBtn.textContent = submittingLabel;
+            }
         }
     });
 })();

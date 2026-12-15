@@ -1,0 +1,251 @@
+/**
+ * JUDICIAL TRACK — Phase 06 QR Label Print Stylesheet
+ * Crisp black-and-white print layout with configurable label preset dimensions.
+ * Development default media dimensions require physical printer verification prior to production rollout.
+ */
+
+@page {
+    size: A4 portrait;
+    margin: 10mm;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body.qr-print-page {
+    margin: 0;
+    padding: 0;
+    font-family: "Segoe UI", Arial, sans-serif;
+    color: #000000;
+    background-color: #f1f5f9;
+}
+
+.mono {
+    font-family: Consolas, "Courier New", monospace;
+}
+
+.print-toolbar {
+    background-color: #0b1f3a;
+    color: #ffffff;
+    padding: 14px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 3px solid #b89b5e;
+}
+
+.print-toolbar-title {
+    font-size: 1rem;
+    font-weight: 700;
+    margin: 0 0 2px;
+}
+
+.print-toolbar-sub {
+    font-size: 0.82rem;
+    color: #cbd5e1;
+    margin: 0;
+}
+
+.print-toolbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+}
+
+.print-btn {
+    display: inline-block;
+    padding: 8px 16px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    border-radius: 4px;
+    text-decoration: none;
+    cursor: pointer;
+    border: 1px solid transparent;
+}
+
+.print-btn-gold {
+    background-color: #b89b5e;
+    color: #0b1f3a;
+}
+
+.print-btn-outline {
+    background-color: transparent;
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.35);
+}
+
+.print-notice-bar {
+    max-width: 190mm;
+    margin: 14px auto 0;
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-left: 4px solid #b89b5e;
+    padding: 10px 14px;
+    font-size: 0.84rem;
+    color: #334155;
+}
+
+.qr-print-sheet {
+    width: 190mm;
+    margin: 16px auto 28px;
+    background-color: #ffffff;
+    padding: 6mm;
+    border: 1px solid #cbd5e1;
+    display: grid;
+    gap: 5mm;
+    align-content: start;
+}
+
+.qr-sheet-a4_sheet {
+    grid-template-columns: repeat(2, 90mm);
+}
+
+.qr-sheet-bundle_standard {
+    grid-template-columns: 100mm;
+    justify-content: center;
+}
+
+.qr-sheet-doc_compact {
+    grid-template-columns: repeat(2, 75mm);
+    justify-content: center;
+}
+
+.qr-label-card {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1.5pt solid #000000;
+    border-radius: 2mm;
+    padding: 3mm;
+    display: flex;
+    align-items: center;
+    gap: 3.5mm;
+    overflow: hidden;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+
+.qr-sheet-a4_sheet .qr-label-card {
+    width: 90mm;
+    height: 52mm;
+}
+
+.qr-sheet-a4_sheet .qr-label-qr {
+    width: 34mm;
+    height: 34mm;
+    flex: 0 0 34mm;
+}
+
+.qr-sheet-bundle_standard .qr-label-card {
+    width: 100mm;
+    height: 58mm;
+}
+
+.qr-sheet-bundle_standard .qr-label-qr {
+    width: 38mm;
+    height: 38mm;
+    flex: 0 0 38mm;
+}
+
+.qr-sheet-doc_compact .qr-label-card {
+    width: 75mm;
+    height: 42mm;
+    padding: 2.5mm;
+    gap: 2.5mm;
+}
+
+.qr-sheet-doc_compact .qr-label-qr {
+    width: 28mm;
+    height: 28mm;
+    flex: 0 0 28mm;
+}
+
+.qr-label-qr {
+    background-color: #ffffff;
+    padding: 1mm;
+}
+
+.qr-label-qr svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    shape-rendering: crispEdges;
+}
+
+.qr-label-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.2mm;
+}
+
+.qr-label-brand {
+    font-size: 9pt;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #000000;
+}
+
+.qr-label-org {
+    font-size: 7.5pt;
+    font-weight: 600;
+    color: #000000;
+}
+
+.qr-label-badge {
+    display: inline-block;
+    align-self: flex-start;
+    border: 1pt solid #000000;
+    padding: 0.5mm 2mm;
+    font-size: 7.5pt;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+}
+
+.qr-label-ref {
+    font-size: 9.5pt;
+    font-weight: 800;
+    word-break: break-all;
+}
+
+.qr-label-sub {
+    font-size: 7.5pt;
+    font-weight: 600;
+}
+
+.qr-label-type {
+    font-size: 7.5pt;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.qr-label-notice {
+    margin-top: 0.5mm;
+    font-size: 6.8pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-top: 0.6pt solid #000000;
+    padding-top: 0.8mm;
+}
+
+@media print {
+    body.qr-print-page {
+        background-color: #ffffff;
+    }
+
+    .no-print {
+        display: none !important;
+    }
+
+    .qr-print-sheet {
+        margin: 0;
+        padding: 0;
+        border: none;
+        width: auto;
+    }
+}

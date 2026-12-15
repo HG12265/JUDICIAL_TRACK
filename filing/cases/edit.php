@@ -197,6 +197,9 @@ WorkspaceLayout::begin('Correct Registration: ' . $case['temporary_case_number']
                 <button type="button" class="btn btn-secondary btn-sm" id="add-document-btn">+ Add Document</button>
             </div>
             <div class="panel-body">
+                <div class="alert alert-info">
+                    <strong>QR Identity Preservation &amp; Automatic Issuance:</strong> Descriptive corrections preserve all previously generated bundle and document QR tokens unchanged. Any newly added physical document automatically receives its unique QR identity when you save this correction.
+                </div>
                 <div class="table-responsive">
                     <table class="data-table doc-entry-table">
                         <thead>

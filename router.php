@@ -24,6 +24,7 @@ $blockedPrefixes = [
     '/scripts/',
     '/tests/',
     '/docs/',
+    '/vendor/',
 ];
 
 foreach ($blockedPrefixes as $prefix) {
@@ -36,7 +37,7 @@ foreach ($blockedPrefixes as $prefix) {
 
 if (
     $normalized === '/router.php'
-    || preg_match('/\.(sql|md|log|sh|bak|dump|env|ini|yml|yaml|json)$/i', $normalized)
+    || preg_match('/\.(sql|md|log|sh|bak|dump|env|ini|yml|yaml|json|lock)$/i', $normalized)
 ) {
     http_response_code(403);
     header('Content-Type: text/plain; charset=UTF-8');

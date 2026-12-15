@@ -12,3 +12,6 @@ Thumbs.db
 # Local test logs / temporary artifacts
 *.log
 *.tmp
+
+# Composer dependencies (composer.json & composer.lock remain tracked)
+vendor/

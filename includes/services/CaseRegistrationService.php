@@ -12,6 +12,8 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string
     exit('Access denied.');
 }
 
+require_once __DIR__ . '/QrCodeService.php';
+
 final class CaseRegistrationService
 {
     public const DISPLAY_TIMEZONE = 'Asia/Kolkata';
@@ -69,7 +71,7 @@ final class CaseRegistrationService
         }
 
         if ($requireWritePermissions) {
-            $required = ['CASE_REGISTER_TEMPORARY', 'BUNDLE_MANAGE', 'DOCUMENT_MANAGE'];
+            $required = ['CASE_REGISTER_TEMPORARY', 'BUNDLE_MANAGE', 'DOCUMENT_MANAGE', 'QR_ISSUE_AND_PRINT'];
             $granted = $authUser['permissions'] ?? [];
             foreach ($required as $perm) {
                 if (!in_array($perm, $granted, true)) {
@@ -324,10 +326,25 @@ final class CaseRegistrationService
                 $ctx['table_id'],
                 $ctx['staff_id'],
                 $ctx['user_id'],
-                'Initial physical bundle custody recorded at Common Filing registration (pending QR generation).'
+                'Initial physical bundle custody recorded at Common Filing registration.'
+            );
+
+            $bundleQrRes = QrCodeService::ensureActiveQrInTransaction(
+                $pdo,
+                $bundleTrackedId,
+                'CASE_BUNDLE',
+                $ctx,
+                [
+                    'case_id'                 => $caseId,
+                    'bundle_id'               => $bundleId,
+                    'bundle_reference_number' => $bundleRef,
+                    'source'                  => 'CASE_REGISTRATION',
+                ],
+                $ip
             );
 
             $docIds = [];
+            $docQrIds = [];
             $indexEntries = [];
             $seq = 1;
             $docTeInsert = $pdo->prepare("INSERT INTO tracked_entities (entity_kind) VALUES ('DOCUMENT') RETURNING tracked_entity_id");
@@ -379,6 +396,23 @@ final class CaseRegistrationService
                     $ctx['user_id'],
                     'Initial individual physical document registered inside bundle ' . $bundleRef . '.'
                 );
+
+                $docQrRes = QrCodeService::ensureActiveQrInTransaction(
+                    $pdo,
+                    $docTrackedId,
+                    'DOCUMENT',
+                    $ctx,
+                    [
+                        'case_id'            => $caseId,
+                        'bundle_id'          => $bundleId,
+                        'document_id'        => $docId,
+                        'document_reference' => QrCodeService::documentReferenceForId($docId),
+                        'order_index'        => $doc['bundle_order_index'],
+                        'source'             => 'CASE_REGISTRATION',
+                    ],
+                    $ip
+                );
+                $docQrIds[] = (int) $docQrRes['qr']['qr_id'];
 
                 $indexEntries[] = [
                     'document_id'      => $docId,
@@ -466,7 +500,9 @@ final class CaseRegistrationService
                     'intended_court_code'         => $dest['court_code'],
                     'intended_sealing_section_id' => $dest['sealing_section_id'],
                     'bundle_id'                   => $bundleId,
+                    'bundle_qr_id'                => (int) $bundleQrRes['qr']['qr_id'],
                     'document_count'              => count($docIds),
+                    'document_qr_count'           => count($docQrIds),
                     'result'                      => 'SUCCESS',
                 ],
                 $ip
@@ -477,9 +513,11 @@ final class CaseRegistrationService
             return [
                 'case_id'                 => $caseId,
                 'bundle_id'               => $bundleId,
+                'bundle_qr_id'            => (int) $bundleQrRes['qr']['qr_id'],
                 'temporary_case_number'   => $tempCaseNo,
                 'bundle_reference_number' => $bundleRef,
                 'document_ids'            => $docIds,
+                'document_qr_ids'         => $docQrIds,
             ];
         } catch (PDOException $e) {
             if ($pdo->inTransaction()) {
@@ -785,6 +823,22 @@ final class CaseRegistrationService
                         'Additional document added during pre-dispatch Common Filing correction: ' . $correctionReason
                     );
 
+                    QrCodeService::ensureActiveQrInTransaction(
+                        $pdo,
+                        $newTeId,
+                        'DOCUMENT',
+                        $ctx,
+                        [
+                            'case_id'            => $caseId,
+                            'bundle_id'          => $bundleId,
+                            'document_id'        => $did,
+                            'document_reference' => QrCodeService::documentReferenceForId($did),
+                            'order_index'        => $doc['bundle_order_index'],
+                            'source'             => 'PRE_DISPATCH_CORRECTION',
+                        ],
+                        $ip
+                    );
+
                     AuditService::log(
                         $pdo,
                         $ctx['user_id'],
@@ -830,12 +884,13 @@ final class CaseRegistrationService
                 null,
                 [
                     'scope'          => $ctx['scope_label'],
-                    'bundle_id'      => $bundleId,
-                    'version_number' => $newIndex['version_number'],
-                    'change_reason'  => $correctionReason,
-                    'document_count' => count($indexEntries),
-                    'added_docs'     => $addedDocCount,
-                    'result'         => 'SUCCESS',
+                    'bundle_id'               => $bundleId,
+                    'version_number'          => $newIndex['version_number'],
+                    'change_reason'           => $correctionReason,
+                    'document_count'          => count($indexEntries),
+                    'added_docs'              => $addedDocCount,
+                    'added_docs_qr_generated' => $addedDocCount,
+                    'result'                  => 'SUCCESS',
                 ],
                 $ip
             );
@@ -948,6 +1003,10 @@ final class CaseRegistrationService
                     seal.section_name AS destination_sealing_name,
                     cb.bundle_id, cb.bundle_reference_number, cb.current_movement_status,
                     (SELECT COUNT(*) FROM documents d WHERE d.bundle_id = cb.bundle_id) AS document_count,
+                    EXISTS (SELECT 1 FROM qr_codes qb WHERE qb.tracked_entity_id = cb.tracked_entity_id AND qb.qr_status = 'ACTIVE') AS bundle_has_qr,
+                    (SELECT COUNT(*) FROM documents d
+                     WHERE d.bundle_id = cb.bundle_id
+                       AND NOT EXISTS (SELECT 1 FROM qr_codes qd WHERE qd.tracked_entity_id = d.tracked_entity_id AND qd.qr_status = 'ACTIVE')) AS missing_doc_qr_count,
                     s.full_name AS registered_by_name, u.username AS registered_by_username
              FROM cases c
              JOIN case_statuses cs ON cs.status_code = c.case_status_code

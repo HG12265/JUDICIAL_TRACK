@@ -11,6 +11,8 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string
     exit('Access denied.');
 }
 
+require_once __DIR__ . '/QrCodeService.php';
+
 final class DocumentIndexService
 {
     /**
@@ -217,13 +219,13 @@ final class DocumentIndexService
                     dc.court_code, dc.court_name,
                     div.version_number AS index_version_number,
                     die.sequence_no, die.page_range_label, die.entry_notes,
-                    d.document_id, d.document_title, d.document_description, d.page_count,
+                    d.document_id, d.bundle_id AS doc_bundle_id, d.document_title, d.document_description, d.page_count,
                     d.bundle_order_index, d.registration_date, d.created_at,
                     dt.type_code, dt.type_name,
                     u.username AS registered_by_username, s.full_name AS registered_by_name,
-                    CASE WHEN EXISTS (
-                        SELECT 1 FROM qr_codes qr WHERE qr.tracked_entity_id = d.tracked_entity_id AND qr.qr_status = 'ACTIVE'
-                    ) THEN 'ISSUED' ELSE 'PENDING' END AS qr_status
+                    qr.qr_id,
+                    COALESCE(qr.label_affixed, FALSE) AS label_affixed,
+                    CASE WHEN qr.qr_id IS NOT NULL THEN 'GENERATED' ELSE 'PENDING' END AS qr_status
              FROM document_index_entries die
              JOIN document_index_versions div ON div.index_version_id = die.index_version_id
              JOIN case_bundles cb ON cb.bundle_id = div.bundle_id
@@ -233,6 +235,7 @@ final class DocumentIndexService
              JOIN document_types dt ON dt.document_type_id = d.document_type_id
              JOIN users u ON u.user_id = d.created_by
              JOIN staff s ON s.staff_id = u.staff_id
+             LEFT JOIN qr_codes qr ON qr.tracked_entity_id = d.tracked_entity_id AND qr.qr_status = 'ACTIVE'
              $whereSql
              ORDER BY c.created_at DESC, die.sequence_no ASC
              LIMIT :lim OFFSET :off"
@@ -244,8 +247,15 @@ final class DocumentIndexService
         $stmt->bindValue(':off', $offset, PDO::PARAM_INT);
         $stmt->execute();
 
+        $rows = $stmt->fetchAll();
+        foreach ($rows as &$row) {
+            $row['document_reference'] = QrCodeService::documentReferenceForId((int) $row['document_id']);
+            $row['label_affixed'] = !empty($row['label_affixed']) && $row['label_affixed'] !== 'f';
+        }
+        unset($row);
+
         return [
-            'rows'        => $stmt->fetchAll(),
+            'rows'        => $rows,
             'total'       => $total,
             'page'        => $page,
             'per_page'    => $perPage,
