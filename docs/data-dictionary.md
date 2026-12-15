@@ -83,11 +83,12 @@ Reference lifecycle statuses (`TEMP_REGISTERED` through `DESTROYED_CERTIFIED`).
 
 ### `cases`
 Immutable internal case identity (`case_id`) preserving `temporary_case_number` (Common Filing) and scoped `permanent_case_number` (Scrutiny).
+- **Phase 05 Extensions (`012_phase05_case_registration_fields.sql`):** Records `intended_sealing_section_id` (destination Sealing Section), `registered_section_id`, `registered_table_id` (Common Filing origin scope), optional `party_summary`, `registration_remarks`, and `submission_token` (`uq_cases_submission_token`) to prevent duplicate submissions.
 - **Unique Index:** `uq_cases_original_court_perm_number` on `(original_court_id, permanent_case_number)` allows permanent numbers to remain unchanged across inter-court transfers while avoiding cross-court collisions.
 - **Protection:** `BEFORE DELETE` trigger blocks deletion.
 
 ### `case_bundles`
-Physical case bundle volumes linked to `cases` (`UNIQUE (case_id, volume_number)`) and `tracked_entities` (`CASE_BUNDLE`). Tracks last verified custody and storage summary.
+Physical case bundle volumes linked to `cases` (`UNIQUE (case_id, volume_number)`) and `tracked_entities` (`CASE_BUNDLE`). Tracks last verified custody (`current_section_id`, `current_table_id`, `current_custodian_staff_id`, `current_movement_status`), optional `bundle_description`, and storage summary.
 - **Protection:** `BEFORE DELETE` trigger blocks deletion.
 
 ### `document_types`

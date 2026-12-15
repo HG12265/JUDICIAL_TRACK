@@ -8,6 +8,7 @@ require_once dirname(__DIR__) . '/includes/services/AuditService.php';
 require_once dirname(__DIR__) . '/includes/auth/AuthService.php';
 require_once dirname(__DIR__) . '/includes/middleware/AccessControl.php';
 require_once dirname(__DIR__) . '/includes/services/WorkspaceScopeService.php';
+require_once dirname(__DIR__) . '/includes/services/CaseRegistrationService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -64,12 +65,12 @@ WorkspaceLayout::begin('Common Filing Activity', 'activity', $authUser, Workspac
         <?php else: ?>
             <div class="table-responsive">
                 <table class="data-table">
-                    <thead><tr><th>Timestamp (UTC)</th><th>Actor</th><th>Module</th><th>Action</th><th>Target</th><th>Result</th></tr></thead>
+                    <thead><tr><th>Timestamp (IST)</th><th>Actor</th><th>Module</th><th>Action</th><th>Target</th><th>Result</th></tr></thead>
                     <tbody>
                         <?php foreach ($result['rows'] as $row): ?>
                             <?php $after = !empty($row['after_state']) ? json_decode((string) $row['after_state'], true) : []; ?>
                             <tr>
-                                <td class="mono"><?= e(substr((string) $row['occurred_at'], 0, 19)) ?></td>
+                                <td class="mono"><?= e(CaseRegistrationService::formatKolkata((string) $row['occurred_at'])) ?></td>
                                 <td><?= e($row['actor_username'] ?? 'system') ?></td>
                                 <td><span class="badge badge-navy"><?= e($row['module_code']) ?></span></td>
                                 <td><strong><?= e($row['action_type']) ?></strong></td>

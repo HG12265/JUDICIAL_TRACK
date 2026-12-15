@@ -101,16 +101,23 @@ final class WorkspaceNav
     public static function filingNav(array $authUser): array
     {
         $groups = [
-            'Common Filing Workspace' => [
+            'Overview' => [
                 ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/filing/dashboard.php', 'icon' => '&#9638;'],
                 ['key' => 'overview', 'label' => 'Common Filing Overview', 'href' => '/filing/overview.php', 'icon' => '&#9993;'],
+            ],
+            'Case Management' => [
+                ['key' => 'cases_create', 'label' => 'Register New Case', 'href' => '/filing/cases/create.php', 'icon' => '&#43;'],
+                ['key' => 'cases', 'label' => 'Registered Cases', 'href' => '/filing/cases/index.php', 'icon' => '&#9776;'],
+                ['key' => 'documents', 'label' => 'Document Index', 'href' => '/filing/documents/index.php', 'icon' => '&#9635;'],
+            ],
+            'Organisation' => [
                 ['key' => 'courts', 'label' => 'Available Courts', 'href' => '/filing/courts.php', 'icon' => '&#9878;'],
                 ['key' => 'assignment', 'label' => 'My Assignment', 'href' => '/filing/assignment.php', 'icon' => '&#9823;'],
             ],
         ];
 
         if (AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS')) {
-            $groups['Monitoring'] = [
+            $groups['Common Filing Audit'] = [
                 ['key' => 'activity', 'label' => 'Common Filing Activity', 'href' => '/filing/activity.php', 'icon' => '&#9776;'],
             ];
         }

@@ -9,6 +9,8 @@ require_once dirname(__DIR__) . '/includes/auth/AuthService.php';
 require_once dirname(__DIR__) . '/includes/middleware/AccessControl.php';
 require_once dirname(__DIR__) . '/includes/services/OrganisationService.php';
 require_once dirname(__DIR__) . '/includes/services/WorkspaceScopeService.php';
+require_once dirname(__DIR__) . '/includes/services/DocumentIndexService.php';
+require_once dirname(__DIR__) . '/includes/services/CaseRegistrationService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -20,9 +22,10 @@ $active = $authUser['active_assignment'];
 $cfSectionId = (int) $active['section_id'];
 
 $commonFiling = OrganisationService::getCommonFilingSection($pdo);
-$metrics = WorkspaceScopeService::getCommonFilingMetrics($pdo, $cfSectionId);
-$courtsPreview = WorkspaceScopeService::listActiveCourtDestinations($pdo, '', '', 1, 10);
-$cfTables = WorkspaceScopeService::listCommonFilingWorkTables($pdo, $cfSectionId);
+$orgMetrics = WorkspaceScopeService::getCommonFilingMetrics($pdo, $cfSectionId);
+$caseMetrics = CaseRegistrationService::getDashboardMetrics($pdo, $cfSectionId);
+$recentCases = CaseRegistrationService::listRegisteredCases($pdo, $cfSectionId, [], 1, 8);
+$courtsPreview = WorkspaceScopeService::listActiveCourtDestinations($pdo, '', '', 1, 8);
 
 WorkspaceLayout::begin('Common Filing Dashboard', 'dashboard', $authUser, WorkspaceNav::filingNav($authUser), [
     ['label' => 'Dashboard', 'href' => null],
@@ -32,105 +35,140 @@ WorkspaceLayout::begin('Common Filing Dashboard', 'dashboard', $authUser, Worksp
     <div>
         <h1 class="page-title"><?= e($commonFiling['section_name'] ?? 'Common Filing Section') ?></h1>
         <p class="page-subtitle">
-            District-Level Filing Intake &amp; Dispatch Scope &middot;
+            District-Level Case Filing, Bundle &amp; Document Index Workspace &middot;
             <span class="mono"><?= e($commonFiling['section_code'] ?? 'DIST-COMMON-FILING') ?></span>
             <?php if (!empty($active['table_name'])): ?>
                 &middot; Assigned Desk: <strong><?= e($active['table_name']) ?></strong> (<span class="mono"><?= e($active['table_code']) ?></span>)
             <?php endif; ?>
         </p>
     </div>
-    <span class="badge badge-gold">DISTRICT COMMON FILING</span>
+    <div class="table-actions">
+        <a class="btn btn-primary" href="/filing/cases/create.php">+ Register New Case</a>
+        <a class="btn btn-secondary" href="/filing/cases/index.php">Registered Cases</a>
+    </div>
 </div>
 
-<section class="stats-grid" aria-label="Common Filing Scope Summary">
+<section class="stats-grid" aria-label="Common Filing Registration Statistics">
+    <article class="stat-card">
+        <div class="stat-label">Total Registered Cases</div>
+        <div class="stat-value"><?= e($caseMetrics['total_cases']) ?></div>
+        <div class="stat-note">Registered via Common Filing Section</div>
+    </article>
+
+    <article class="stat-card">
+        <div class="stat-label">Registered Today (IST)</div>
+        <div class="stat-value"><?= e($caseMetrics['registered_today']) ?></div>
+        <div class="stat-note">Date: <?= e(CaseRegistrationService::todayKolkata()) ?></div>
+    </article>
+
+    <article class="stat-card">
+        <div class="stat-label">Physical Bundles</div>
+        <div class="stat-value"><?= e($caseMetrics['registered_bundles']) ?></div>
+        <div class="stat-note">In Common Filing initial custody</div>
+    </article>
+
+    <article class="stat-card">
+        <div class="stat-label">Individual Documents</div>
+        <div class="stat-value"><?= e($caseMetrics['registered_documents']) ?></div>
+        <div class="stat-note">Indexed inside registered bundles</div>
+    </article>
+
+    <article class="stat-card">
+        <div class="stat-label">Awaiting QR Generation</div>
+        <div class="stat-value"><?= e($caseMetrics['awaiting_qr_entities']) ?></div>
+        <div class="stat-note">Bundles &amp; documents pending Phase 06 QR</div>
+    </article>
+
     <article class="stat-card">
         <div class="stat-label">Available Courts</div>
-        <div class="stat-value"><?= e($metrics['active_courts']) ?></div>
-        <div class="stat-note">Active court destinations configured</div>
-    </article>
-
-    <article class="stat-card">
-        <div class="stat-label">Common Filing Tables</div>
-        <div class="stat-value"><?= e($metrics['cf_tables_active']) ?></div>
-        <div class="stat-note"><?= e($metrics['cf_tables_total']) ?> configured filing desks</div>
-    </article>
-
-    <article class="stat-card">
-        <div class="stat-label">Common Filing Staff</div>
-        <div class="stat-value"><?= e($metrics['cf_active_staff']) ?></div>
-        <div class="stat-note">Active assigned filing personnel</div>
-    </article>
-
-    <article class="stat-card">
-        <div class="stat-label">Assigned Desk</div>
-        <div class="stat-value" style="font-size: 1.15rem;"><?= e(!empty($active['table_name']) ? $active['table_name'] : 'Section-Wide') ?></div>
-        <div class="stat-note"><?= e($authUser['full_name']) ?></div>
+        <div class="stat-value"><?= e($orgMetrics['active_courts']) ?></div>
+        <div class="stat-note"><?= e($orgMetrics['cf_active_staff']) ?> active Common Filing staff</div>
     </article>
 </section>
 
-<div class="two-col-panels">
-    <section class="panel" aria-labelledby="cf-dest-courts-title">
-        <div class="panel-header">
-            <h2 class="panel-title" id="cf-dest-courts-title">Active Court Destinations</h2>
-            <a class="btn btn-secondary btn-sm" href="/filing/courts.php">View All Courts</a>
+<section class="panel" aria-labelledby="recent-cases-title">
+    <div class="panel-header">
+        <h2 class="panel-title" id="recent-cases-title">Recently Registered Cases</h2>
+        <div class="table-actions">
+            <a class="btn btn-secondary btn-sm" href="/filing/documents/index.php">Document Index</a>
+            <a class="btn btn-secondary btn-sm" href="/filing/cases/index.php">View All Cases &rarr;</a>
         </div>
-        <div class="panel-body">
-            <?php if (count($courtsPreview['rows']) === 0): ?>
-                <div class="empty-state">
-                    <p class="empty-state-title">No active courts configured</p>
-                    <p>Active courts configured by Super Administration will appear here as destination options.</p>
-                </div>
-            <?php else: ?>
-                <div class="table-responsive">
-                    <table class="data-table">
-                        <thead><tr><th>Order</th><th>Court Code</th><th>Court Name</th><th>Category</th></tr></thead>
-                        <tbody>
-                            <?php foreach ($courtsPreview['rows'] as $c): ?>
-                                <tr>
-                                    <td><?= e($c['display_order']) ?></td>
-                                    <td class="mono"><?= e($c['court_code']) ?></td>
-                                    <td><strong><?= e($c['court_name']) ?></strong></td>
-                                    <td><?= e($c['court_category']) ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; ?>
-        </div>
-    </section>
+    </div>
+    <div class="panel-body">
+        <?php if (count($recentCases['rows']) === 0): ?>
+            <div class="empty-state">
+                <p class="empty-state-title">No cases registered yet</p>
+                <p>Use <a href="/filing/cases/create.php"><strong>Register New Case</strong></a> to record a temporary case number, physical bundle, and initial document index.</p>
+            </div>
+        <?php else: ?>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Temp Case No.</th>
+                            <th>Case Type</th>
+                            <th>Filing Date</th>
+                            <th>Intended Destination</th>
+                            <th>Bundle Ref</th>
+                            <th>Documents</th>
+                            <th>Status</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($recentCases['rows'] as $row): ?>
+                            <tr>
+                                <td class="mono"><strong><?= e($row['temporary_case_number']) ?></strong></td>
+                                <td><?= e(CaseRegistrationService::SUPPORTED_CASE_TYPES[$row['case_type']] ?? $row['case_type']) ?></td>
+                                <td class="mono"><?= e($row['filing_date']) ?></td>
+                                <td>
+                                    <?= e($row['destination_court_name']) ?>
+                                    <?php if (!empty($row['destination_sealing_name'])): ?>
+                                        <div class="form-help">&rarr; <?= e($row['destination_sealing_name']) ?></div>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="mono"><?= e($row['bundle_reference_number']) ?></td>
+                                <td><?= e($row['document_count']) ?></td>
+                                <td><span class="badge badge-gold"><?= e($row['current_movement_status']) ?></span></td>
+                                <td><a class="btn btn-secondary btn-sm" href="/filing/cases/view.php?id=<?= e($row['case_id']) ?>">View Details</a></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </div>
+</section>
 
-    <section class="panel" aria-labelledby="cf-tables-panel">
-        <div class="panel-header">
-            <h2 class="panel-title" id="cf-tables-panel">Common Filing Work Tables</h2>
-            <a class="btn btn-secondary btn-sm" href="/filing/overview.php">Overview</a>
-        </div>
-        <div class="panel-body">
-            <?php if (count($cfTables) === 0): ?>
-                <div class="empty-state">
-                    <p class="empty-state-title">No work tables configured under Common Filing</p>
-                </div>
-            <?php else: ?>
-                <div class="table-responsive">
-                    <table class="data-table">
-                        <thead><tr><th>Table Code</th><th>Table Name</th><th>Status</th></tr></thead>
-                        <tbody>
-                            <?php foreach ($cfTables as $tbl): ?>
-                                <tr>
-                                    <td class="mono"><?= e($tbl['table_code']) ?></td>
-                                    <td><strong><?= e($tbl['table_name']) ?></strong></td>
-                                    <td><span class="badge badge-active">Active</span></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; ?>
-            <p class="form-help" style="margin-top: 14px;">
-                Case registration and initial sealing dispatch workflows for Common Filing Section will be enabled in the next operational phase.
-            </p>
-        </div>
-    </section>
-</div>
+<section class="panel" aria-labelledby="cf-dest-courts-title">
+    <div class="panel-header">
+        <h2 class="panel-title" id="cf-dest-courts-title">Active Destination Courts</h2>
+        <a class="btn btn-secondary btn-sm" href="/filing/courts.php">Full Court Directory &rarr;</a>
+    </div>
+    <div class="panel-body">
+        <?php if (count($courtsPreview['rows']) === 0): ?>
+            <div class="empty-state">
+                <p class="empty-state-title">No active courts configured</p>
+                <p>Active courts configured by Super Administration will appear here as destination options.</p>
+            </div>
+        <?php else: ?>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead><tr><th>Order</th><th>Court Code</th><th>Court Name</th><th>Category</th></tr></thead>
+                    <tbody>
+                        <?php foreach ($courtsPreview['rows'] as $c): ?>
+                            <tr>
+                                <td><?= e($c['display_order']) ?></td>
+                                <td class="mono"><?= e($c['court_code']) ?></td>
+                                <td><strong><?= e($c['court_name']) ?></strong></td>
+                                <td><?= e($c['court_category']) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </div>
+</section>
 <?php
 WorkspaceLayout::end();
