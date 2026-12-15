@@ -65,6 +65,25 @@ final class AdminLayout
         </div>
 
         <nav class="sidebar-nav">
+            <?php if (count($authUser['assignments'] ?? []) > 1): ?>
+                <?php $activeAssignId = (int) ($authUser['active_assignment']['assignment_id'] ?? 0); ?>
+                <div class="sidebar-group sidebar-switcher-group">
+                    <div class="sidebar-group-label">Active Workspace</div>
+                    <form method="post" action="/switch-workspace.php" class="workspace-switcher-form">
+                        <?= SessionManager::csrfField() ?>
+                        <label class="sr-only" for="admin-workspace-select">Switch Active Assignment</label>
+                        <select class="workspace-switcher-select" id="admin-workspace-select" name="assignment_id">
+                            <?php foreach ($authUser['assignments'] as $cand): ?>
+                                <option value="<?= e($cand['assignment_id']) ?>" <?= (int) $cand['assignment_id'] === $activeAssignId ? 'selected' : '' ?>>
+                                    <?= e(WorkspaceContext::formatAssignmentLabel($cand)) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <button type="submit" class="btn btn-gold btn-sm workspace-switcher-btn">Switch Workspace</button>
+                    </form>
+                </div>
+            <?php endif; ?>
+
             <?php foreach ($navGroups as $groupLabel => $items): ?>
                 <div class="sidebar-group">
                     <div class="sidebar-group-label"><?= e($groupLabel) ?></div>

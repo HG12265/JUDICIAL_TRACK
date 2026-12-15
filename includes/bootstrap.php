@@ -12,6 +12,7 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string
 }
 
 require_once dirname(__DIR__) . '/config/database.php';
+require_once __DIR__ . '/workspace/WorkspaceContext.php';
 
 if (!defined('JT_ROOT')) {
     define('JT_ROOT', dirname(__DIR__));

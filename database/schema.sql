@@ -1,5 +1,5 @@
-﻿-- JUDICIAL TRACK — Consolidated PostgreSQL Schema (Phase 02 + Phase 03 Reconciliation)
--- Generated directly from database/migrations/001..008 and 010.
+﻿-- JUDICIAL TRACK — Consolidated PostgreSQL Schema (Phase 02 + Phase 03 Reconciliation + Phase 04 Single-Assignment)
+-- Generated directly from database/migrations/001..008, 010, and 011.
 -- Do not run destructively on an active operational database.
 
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1053,5 +1053,42 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_user_assignments_active_unique
         COALESCE(section_id, 0::BIGINT),
         COALESCE(table_id, 0::BIGINT)
     )
+    WHERE is_active = TRUE;
+
+
+-- =========================================================================
+-- Source: 011_enforce_single_active_assignment.sql
+-- =========================================================================
+-- Migration 011: Enforce Strict Single Active Assignment Per User
+-- Business Rule: ONE USER = ONE ROLE = ONE ACTIVE ORGANISATIONAL ASSIGNMENT.
+--
+-- Pre-flight Safety Guard:
+--   Aborts non-destructively if any user currently holds more than one active assignment,
+--   requiring explicit Super Admin reconciliation prior to enforcing the unique index.
+--   Historical inactive/revoked assignments (is_active = FALSE) are preserved.
+
+DO $$
+DECLARE
+    v_conflict_count INTEGER;
+BEGIN
+    SELECT COUNT(*) INTO v_conflict_count
+    FROM (
+        SELECT user_id
+        FROM user_assignments
+        WHERE is_active = TRUE
+        GROUP BY user_id
+        HAVING COUNT(*) > 1
+    ) conflicts;
+
+    IF v_conflict_count > 0 THEN
+        RAISE EXCEPTION
+            'Cannot apply migration 011: % user(s) currently have multiple active assignments. Reconcile conflicts explicitly via Super Admin or php scripts/reconcile_assignments.php first.',
+            v_conflict_count;
+    END IF;
+END;
+$$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_user_assignments_one_active_per_user
+    ON user_assignments (user_id)
     WHERE is_active = TRUE;
 

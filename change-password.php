@@ -13,7 +13,7 @@ $pdo = jt_db();
 $user = AccessControl::requireAuth($pdo, true);
 
 $errorMessage = '';
-$returnHref = $user['is_super_admin'] ? '/admin/dashboard.php' : '/workspace.php';
+$returnHref = WorkspaceContext::dashboardUrlForUser($user);
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     AccessControl::verifyCsrfOrAbort();

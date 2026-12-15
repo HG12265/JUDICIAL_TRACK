@@ -1,0 +1,120 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * JUDICIAL TRACK — Role-Specific Sidebar Navigation Builders
+ */
+
+if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string) $_SERVER['SCRIPT_FILENAME']) === __FILE__) {
+    http_response_code(403);
+    exit('Access denied.');
+}
+
+final class WorkspaceNav
+{
+    /**
+     * @param array<string, mixed> $authUser
+     * @return array<string, array<int, array{key: string, label: string, href: string, icon: string}>>
+     */
+    public static function courtNav(array $authUser): array
+    {
+        $groups = [
+            'Court Overview' => [
+                ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/court/dashboard.php', 'icon' => '&#9638;'],
+            ],
+            'Court Administration' => [
+                ['key' => 'sections', 'label' => 'Court Sections', 'href' => '/court/sections/index.php', 'icon' => '&#9635;'],
+                ['key' => 'tables', 'label' => 'Physical Work Tables', 'href' => '/court/tables/index.php', 'icon' => '&#9707;'],
+                ['key' => 'staff', 'label' => 'Staff Directory', 'href' => '/court/staff/index.php', 'icon' => '&#9823;'],
+            ],
+        ];
+
+        if (AccessControl::hasPermission($authUser, 'USER_MANAGE_ACCOUNTS')) {
+            $groups['Court Administration'][] = [
+                'key' => 'assignments',
+                'label' => 'Access Assignments',
+                'href' => '/court/assignments.php',
+                'icon' => '&#8644;',
+            ];
+        }
+
+        if (AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS')) {
+            $groups['Monitoring'] = [
+                ['key' => 'activity', 'label' => 'Court Activity', 'href' => '/court/activity/index.php', 'icon' => '&#9776;'],
+            ];
+        }
+
+        return $groups;
+    }
+
+    /**
+     * @param array<string, mixed> $authUser
+     * @return array<string, array<int, array{key: string, label: string, href: string, icon: string}>>
+     */
+    public static function sectionNav(array $authUser): array
+    {
+        $groups = [
+            'Section Workspace' => [
+                ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/section/dashboard.php', 'icon' => '&#9638;'],
+                ['key' => 'details', 'label' => 'My Section', 'href' => '/section/details.php', 'icon' => '&#9635;'],
+                ['key' => 'tables', 'label' => 'Physical Work Tables', 'href' => '/section/tables.php', 'icon' => '&#9707;'],
+                ['key' => 'staff', 'label' => 'Section Staff Directory', 'href' => '/section/staff.php', 'icon' => '&#9823;'],
+            ],
+        ];
+
+        if (AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS')) {
+            $groups['Monitoring'] = [
+                ['key' => 'activity', 'label' => 'Section Activity', 'href' => '/section/activity.php', 'icon' => '&#9776;'],
+            ];
+        }
+
+        return $groups;
+    }
+
+    /**
+     * @param array<string, mixed> $authUser
+     * @return array<string, array<int, array{key: string, label: string, href: string, icon: string}>>
+     */
+    public static function tableNav(array $authUser): array
+    {
+        $groups = [
+            'Work Table Workspace' => [
+                ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/table/dashboard.php', 'icon' => '&#9638;'],
+                ['key' => 'details', 'label' => 'My Work Table', 'href' => '/table/details.php', 'icon' => '&#9707;'],
+                ['key' => 'assignment', 'label' => 'My Assignment', 'href' => '/table/assignment.php', 'icon' => '&#9823;'],
+            ],
+        ];
+
+        if (AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS')) {
+            $groups['Monitoring'] = [
+                ['key' => 'activity', 'label' => 'Table Activity', 'href' => '/table/activity.php', 'icon' => '&#9776;'],
+            ];
+        }
+
+        return $groups;
+    }
+
+    /**
+     * @param array<string, mixed> $authUser
+     * @return array<string, array<int, array{key: string, label: string, href: string, icon: string}>>
+     */
+    public static function filingNav(array $authUser): array
+    {
+        $groups = [
+            'Common Filing Workspace' => [
+                ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/filing/dashboard.php', 'icon' => '&#9638;'],
+                ['key' => 'overview', 'label' => 'Common Filing Overview', 'href' => '/filing/overview.php', 'icon' => '&#9993;'],
+                ['key' => 'courts', 'label' => 'Available Courts', 'href' => '/filing/courts.php', 'icon' => '&#9878;'],
+                ['key' => 'assignment', 'label' => 'My Assignment', 'href' => '/filing/assignment.php', 'icon' => '&#9823;'],
+            ],
+        ];
+
+        if (AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS')) {
+            $groups['Monitoring'] = [
+                ['key' => 'activity', 'label' => 'Common Filing Activity', 'href' => '/filing/activity.php', 'icon' => '&#9776;'],
+            ];
+        }
+
+        return $groups;
+    }
+}

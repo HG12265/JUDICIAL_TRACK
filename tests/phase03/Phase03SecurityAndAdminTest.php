@@ -561,10 +561,11 @@ final class Phase03SecurityAndAdminTestRunner
         $port = 8019;
         $routerPath = $this->root . DIRECTORY_SEPARATOR . 'router.php';
         $env = array_merge(getenv(), ['JUDICIAL_TRACK_DB_PROFILE' => 'test']);
+        $nullSink = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
         $descriptors = [
             0 => ['pipe', 'r'],
-            1 => ['pipe', 'w'],
-            2 => ['pipe', 'w'],
+            1 => ['file', $nullSink, 'w'],
+            2 => ['file', $nullSink, 'w'],
         ];
         $proc = proc_open(
             [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $this->root, $routerPath],
@@ -625,8 +626,8 @@ final class Phase03SecurityAndAdminTestRunner
             $caCookie = $caPost['cookie'] !== '' ? $caPost['cookie'] : $caCookie;
 
             $this->assertTrue(
-                $caPost['status'] === 302 && str_contains($caPost['location'], '/workspace.php'),
-                'P3-HTTP-03: Non-Super-Admin Court Admin routed to /workspace.php (not Super Admin dashboard)'
+                $caPost['status'] === 302 && str_contains($caPost['location'], '/court/dashboard.php'),
+                'P3-HTTP-03: Non-Super-Admin Court Admin routed to /court/dashboard.php (not Super Admin dashboard)'
             );
 
             $caAdminAttempt = $this->httpRequest('GET', $base . '/admin/dashboard.php', null, $caCookie);

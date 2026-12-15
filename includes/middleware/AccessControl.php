@@ -47,6 +47,9 @@ final class AccessControl
 
         if (!$user['is_super_admin']) {
             $requestUri = substr((string) ($_SERVER['REQUEST_URI'] ?? 'unknown'), 0, 200);
+            $activeScope = !empty($user['active_assignment']) && class_exists('WorkspaceContext')
+                ? WorkspaceContext::formatAuditScope($user['active_assignment'])
+                : AuthService::summarizeScopes($user['assignments']);
             AuditService::log(
                 $pdo,
                 (int) $user['user_id'],
@@ -56,7 +59,7 @@ final class AccessControl
                 $requestUri,
                 null,
                 [
-                    'scope'  => AuthService::summarizeScopes($user['assignments']),
+                    'scope'  => $activeScope,
                     'roles'  => $user['role_codes'],
                     'result' => 'DENIED_403',
                 ],
@@ -67,6 +70,91 @@ final class AccessControl
         }
 
         return $user;
+    }
+
+    /**
+     * Enforce that the currently active workspace assignment matches the expected role and scope.
+     *
+     * @return array<string, mixed>
+     */
+    public static function requireActiveWorkspace(PDO $pdo, string $expectedRoleCode, string $expectedScope): array
+    {
+        $user = self::requireAuth($pdo);
+        $active = $user['active_assignment'] ?? null;
+
+        $valid = is_array($active)
+            && ($active['role_code'] ?? '') === $expectedRoleCode
+            && ($active['assignment_scope'] ?? '') === $expectedScope;
+
+        if ($valid && $expectedScope === 'COURT') {
+            $valid = !empty($active['court_id']);
+        } elseif ($valid && $expectedScope === 'SECTION') {
+            $valid = !empty($active['court_id']) && !empty($active['section_id']);
+        } elseif ($valid && $expectedScope === 'TABLE') {
+            $valid = !empty($active['court_id']) && !empty($active['section_id']) && !empty($active['table_id']);
+        } elseif ($valid && $expectedScope === 'COMMON_FILING') {
+            $valid = empty($active['court_id']) && !empty($active['section_id']);
+        }
+
+        if (!$valid) {
+            $requestUri = substr((string) ($_SERVER['REQUEST_URI'] ?? 'unknown'), 0, 200);
+            $activeScope = is_array($active) && class_exists('WorkspaceContext')
+                ? WorkspaceContext::formatAuditScope($active)
+                : AuthService::summarizeScopes($user['assignments']);
+            AuditService::log(
+                $pdo,
+                (int) $user['user_id'],
+                'AUTHORIZATION',
+                'ACCESS_DENIED_WORKSPACE_ROUTE',
+                'routes',
+                $requestUri,
+                null,
+                [
+                    'scope'          => $activeScope,
+                    'expected_role'  => $expectedRoleCode,
+                    'expected_scope' => $expectedScope,
+                    'result'         => 'DENIED_403',
+                ],
+                jt_client_ip()
+            );
+
+            self::renderForbiddenPage($user);
+        }
+
+        return $user;
+    }
+
+    /**
+     * Require a specific permission on the active workspace role.
+     */
+    public static function requirePermission(PDO $pdo, array $authUser, string $permissionCode): void
+    {
+        if (self::hasPermission($authUser, $permissionCode)) {
+            return;
+        }
+
+        $requestUri = substr((string) ($_SERVER['REQUEST_URI'] ?? 'unknown'), 0, 200);
+        $activeScope = !empty($authUser['active_assignment']) && class_exists('WorkspaceContext')
+            ? WorkspaceContext::formatAuditScope($authUser['active_assignment'])
+            : AuthService::summarizeScopes($authUser['assignments'] ?? []);
+
+        AuditService::log(
+            $pdo,
+            (int) $authUser['user_id'],
+            'AUTHORIZATION',
+            'ACCESS_DENIED_MISSING_PERMISSION',
+            'routes',
+            $requestUri,
+            null,
+            [
+                'scope'               => $activeScope,
+                'required_permission' => $permissionCode,
+                'result'              => 'DENIED_403',
+            ],
+            jt_client_ip()
+        );
+
+        self::renderForbiddenPage($authUser);
     }
 
     public static function verifyCsrfOrAbort(): void
@@ -90,7 +178,9 @@ final class AccessControl
     {
         http_response_code(403);
         jt_send_security_headers();
-        $backHref = $user['is_super_admin'] ? '/admin/dashboard.php' : '/workspace.php';
+        $backHref = class_exists('WorkspaceContext')
+            ? WorkspaceContext::dashboardUrlForUser($user)
+            : ($user['is_super_admin'] ? '/admin/dashboard.php' : '/workspace.php');
         ?>
         <!DOCTYPE html>
         <html lang="en">

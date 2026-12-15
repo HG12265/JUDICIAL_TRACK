@@ -18,7 +18,7 @@ if ($existingUser !== null) {
     if ($existingUser['must_change_password']) {
         jt_redirect('/change-password.php');
     }
-    jt_redirect($existingUser['is_super_admin'] ? '/admin/dashboard.php' : '/workspace.php');
+    jt_redirect(WorkspaceContext::dashboardUrlForUser($existingUser));
 }
 
 $errorMessage = '';
@@ -45,7 +45,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             if ($result['must_change_password']) {
                 jt_redirect('/change-password.php');
             }
-            jt_redirect($result['is_super_admin'] ? '/admin/dashboard.php' : '/workspace.php');
+            jt_redirect((string) ($result['redirect_url'] ?? '/workspace.php'));
         }
 
         $errorMessage = $result['message'];

@@ -92,6 +92,7 @@ final class SessionManager
         $_SESSION['jt_must_change_password'] = $mustChangePassword;
         $_SESSION['jt_last_activity'] = time();
         $_SESSION['jt_csrf_token'] = bin2hex(random_bytes(32));
+        unset($_SESSION['jt_active_assignment_id']);
     }
 
     public static function regenerate(): void

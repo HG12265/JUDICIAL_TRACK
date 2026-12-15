@@ -241,8 +241,15 @@ final class AuthService
         $mustChange = (bool) $userRow['must_change_password'];
         SessionManager::establishAuthenticatedSession($userId, $mustChange);
 
-        $isSuperAdmin = self::assignmentsContainSuperAdmin($assignments);
-        $scopeSummary = self::summarizeScopes($assignments);
+        $activeAssignment = class_exists('WorkspaceContext')
+            ? WorkspaceContext::resolveActiveAssignment($assignments)
+            : $assignments[0];
+
+        $isSuperAdmin = ($activeAssignment['role_code'] ?? '') === 'SUPER_ADMIN'
+            && ($activeAssignment['assignment_scope'] ?? '') === 'DISTRICT';
+        $scopeSummary = class_exists('WorkspaceContext')
+            ? WorkspaceContext::formatAuditScope($activeAssignment)
+            : self::summarizeScopes($assignments);
 
         self::recordLoginHistory($pdo, $userId, $username, 'SUCCESS', $sourceIp, $userAgent);
         AuditService::log(
@@ -262,6 +269,9 @@ final class AuthService
             'message'              => 'Authenticated.',
             'must_change_password' => $mustChange,
             'is_super_admin'       => $isSuperAdmin,
+            'redirect_url'         => class_exists('WorkspaceContext')
+                ? WorkspaceContext::dashboardUrlForAssignment($activeAssignment)
+                : ($isSuperAdmin ? '/admin/dashboard.php' : '/workspace.php'),
         ];
     }
 
@@ -300,15 +310,19 @@ final class AuthService
             return null;
         }
 
-        $roleIds = array_values(array_unique(array_map(
-            static fn(array $a): int => (int) $a['role_id'],
-            $assignments
-        )));
-        $permissions = self::fetchPermissionsForRoles($pdo, $roleIds);
+        $activeAssignment = class_exists('WorkspaceContext')
+            ? WorkspaceContext::resolveActiveAssignment($assignments)
+            : $assignments[0];
+
+        $activeRoleId = (int) $activeAssignment['role_id'];
+        $permissions = self::fetchPermissionsForRoles($pdo, [$activeRoleId]);
         $roleCodes = array_values(array_unique(array_map(
             static fn(array $a): string => (string) $a['role_code'],
             $assignments
         )));
+
+        $isActiveSuperAdmin = ($activeAssignment['role_code'] ?? '') === 'SUPER_ADMIN'
+            && ($activeAssignment['assignment_scope'] ?? '') === 'DISTRICT';
 
         $_SESSION['jt_must_change_password'] = (bool) $row['must_change_password'];
 
@@ -323,9 +337,10 @@ final class AuthService
             'must_change_password' => (bool) $row['must_change_password'],
             'last_login_at'        => $row['last_login_at'],
             'assignments'          => $assignments,
+            'active_assignment'    => $activeAssignment,
             'role_codes'           => $roleCodes,
             'permissions'          => $permissions,
-            'is_super_admin'       => self::assignmentsContainSuperAdmin($assignments),
+            'is_super_admin'       => $isActiveSuperAdmin,
         ];
     }
 

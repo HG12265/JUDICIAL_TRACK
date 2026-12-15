@@ -1,0 +1,122 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/includes/bootstrap.php';
+require_once dirname(__DIR__) . '/includes/auth/SessionManager.php';
+require_once dirname(__DIR__) . '/includes/validation/Validator.php';
+require_once dirname(__DIR__) . '/includes/services/AuditService.php';
+require_once dirname(__DIR__) . '/includes/auth/AuthService.php';
+require_once dirname(__DIR__) . '/includes/middleware/AccessControl.php';
+require_once dirname(__DIR__) . '/includes/services/WorkspaceScopeService.php';
+require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
+require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
+
+jt_send_security_headers();
+$pdo = jt_db();
+$authUser = AccessControl::requireActiveWorkspace($pdo, 'TABLE_STAFF', 'TABLE');
+
+$active = $authUser['active_assignment'];
+$courtId = (int) $active['court_id'];
+$sectionId = (int) $active['section_id'];
+$tableId = (int) $active['table_id'];
+
+$table = WorkspaceScopeService::getScopedSectionTable($pdo, $courtId, $sectionId, $tableId);
+$coAssigned = WorkspaceScopeService::listCoAssignedTableStaff($pdo, $tableId);
+
+WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, WorkspaceNav::tableNav($authUser), [
+    ['label' => 'Dashboard', 'href' => null],
+]);
+?>
+<div class="page-header">
+    <div>
+        <h1 class="page-title"><?= e($table['table_name'] ?? $active['table_name']) ?></h1>
+        <p class="page-subtitle">
+            <?= e($table['court_name'] ?? $active['court_name']) ?> &middot;
+            <?= e($table['section_name'] ?? $active['section_name']) ?> &middot;
+            Table Code: <span class="mono"><?= e($table['table_code'] ?? $active['table_code']) ?></span>
+        </p>
+    </div>
+    <span class="badge <?= !empty($table['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
+        <?= !empty($table['is_active']) ? 'Table Active' : 'Table Inactive' ?>
+    </span>
+</div>
+
+<section class="panel" aria-labelledby="table-identity-title">
+    <div class="panel-header">
+        <h2 class="panel-title" id="table-identity-title">Assigned Work Table &amp; Staff Identity</h2>
+        <a class="btn btn-secondary btn-sm" href="/table/assignment.php">View Assignment Details</a>
+    </div>
+    <div class="panel-body">
+        <div class="meta-list">
+            <div class="meta-item">
+                <div class="meta-label">Court Name</div>
+                <div class="meta-value"><?= e($table['court_name'] ?? $active['court_name']) ?></div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Section Name</div>
+                <div class="meta-value"><?= e($table['section_name'] ?? $active['section_name']) ?></div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Physical Work Table</div>
+                <div class="meta-value"><?= e($table['table_name'] ?? $active['table_name']) ?></div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Table Code</div>
+                <div class="meta-value mono"><?= e($table['table_code'] ?? $active['table_code']) ?></div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Table Status</div>
+                <div class="meta-value"><?= !empty($table['is_active']) ? 'Active' : 'Inactive' ?></div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Staff Identity</div>
+                <div class="meta-value"><?= e($authUser['full_name']) ?> (<?= e($authUser['employee_code']) ?>)</div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<div class="two-col-panels">
+    <section class="panel" aria-labelledby="table-readiness-title">
+        <div class="panel-header">
+            <h2 class="panel-title" id="table-readiness-title">Operational Module Readiness</h2>
+            <span class="badge badge-gold">TABLE SCOPE</span>
+        </div>
+        <div class="panel-body">
+            <p>
+                Your workspace is strictly isolated to <strong><?= e($table['table_name'] ?? $active['table_name']) ?></strong>
+                (<span class="mono"><?= e($table['table_code'] ?? $active['table_code']) ?></span>).
+            </p>
+            <p class="form-help" style="margin-top: 8px;">
+                QR scanning, bundle and document dispatch, receipt acknowledgement, and custody ledger operations
+                for this physical work table will be activated in upcoming operational phases.
+            </p>
+        </div>
+    </section>
+
+    <section class="panel" aria-labelledby="table-staff-title">
+        <div class="panel-header">
+            <h2 class="panel-title" id="table-staff-title">Personnel Assigned to This Table (<?= e(count($coAssigned)) ?>)</h2>
+            <a class="btn btn-secondary btn-sm" href="/table/details.php">Table Details</a>
+        </div>
+        <div class="panel-body">
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead><tr><th>Employee Code</th><th>Name</th><th>Designation</th><th>Username</th></tr></thead>
+                    <tbody>
+                        <?php foreach ($coAssigned as $st): ?>
+                            <tr>
+                                <td class="mono"><?= e($st['employee_code']) ?></td>
+                                <td><strong><?= e($st['full_name']) ?></strong></td>
+                                <td><?= e($st['designation']) ?></td>
+                                <td class="mono"><?= e($st['username']) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</div>
+<?php
+WorkspaceLayout::end();

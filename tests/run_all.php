@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * JUDICIAL TRACK — Master Automated Test Runner (Phases 01, 02 & 03)
+ * JUDICIAL TRACK — Master Automated Test Runner (Phases 01, 02, 03 & 04)
  * CLI-only execution:
  *   php tests/run_all.php [--homepage-only]
  */
@@ -19,6 +19,7 @@ $root = dirname(__DIR__);
 require_once $root . '/tests/phase02/HomepageRegressionTest.php';
 require_once $root . '/tests/database/DatabaseIntegrationTest.php';
 require_once $root . '/tests/phase03/Phase03SecurityAndAdminTest.php';
+require_once $root . '/tests/phase04/Phase04WorkspacesTest.php';
 
 $homeRunner = new HomepageRegressionRunner($root);
 $homeExit = $homeRunner->run();
@@ -35,4 +36,8 @@ echo PHP_EOL;
 $p3Runner = new Phase03SecurityAndAdminTestRunner($root);
 $p3Exit = $p3Runner->run();
 
-exit(($homeExit === 0 && $dbExit === 0 && $p3Exit === 0) ? 0 : 1);
+echo PHP_EOL;
+$p4Runner = new Phase04WorkspacesTestRunner($root);
+$p4Exit = $p4Runner->run();
+
+exit(($homeExit === 0 && $dbExit === 0 && $p3Exit === 0 && $p4Exit === 0) ? 0 : 1);
