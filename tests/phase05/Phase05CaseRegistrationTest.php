@@ -88,19 +88,27 @@ final class Phase05CaseRegistrationTestRunner
             // 1. Organisational fixtures: Court A (1 Sealing), Court B (2 Sealing), Court No-Seal (0 Sealing), Court Inactive
             $courtAId = (int) $pdo->query(
                 "INSERT INTO courts (court_code, court_name, display_order, is_active)
-                 VALUES ('P5-CRT-A-$suffix', 'Synthetic P5 Court Alpha $suffix', 20, TRUE) RETURNING court_id"
+                 VALUES ('P5-CRT-FIX-A', 'Synthetic P5 Court Alpha', 20, TRUE)
+                 ON CONFLICT (court_code) DO UPDATE SET is_active = TRUE
+                 RETURNING court_id"
             )->fetchColumn();
             $courtBId = (int) $pdo->query(
                 "INSERT INTO courts (court_code, court_name, display_order, is_active)
-                 VALUES ('P5-CRT-B-$suffix', 'Synthetic P5 Court Beta $suffix', 21, TRUE) RETURNING court_id"
+                 VALUES ('P5-CRT-FIX-B', 'Synthetic P5 Court Beta', 21, TRUE)
+                 ON CONFLICT (court_code) DO UPDATE SET is_active = TRUE
+                 RETURNING court_id"
             )->fetchColumn();
             $courtNoSealId = (int) $pdo->query(
                 "INSERT INTO courts (court_code, court_name, display_order, is_active)
-                 VALUES ('P5-CRT-NS-$suffix', 'Synthetic P5 Court NoSeal $suffix', 22, TRUE) RETURNING court_id"
+                 VALUES ('P5-CRT-FIX-NS', 'Synthetic P5 Court NoSeal', 22, TRUE)
+                 ON CONFLICT (court_code) DO UPDATE SET is_active = TRUE
+                 RETURNING court_id"
             )->fetchColumn();
             $courtInactiveId = (int) $pdo->query(
                 "INSERT INTO courts (court_code, court_name, display_order, is_active)
-                 VALUES ('P5-CRT-IN-$suffix', 'Synthetic P5 Court Inactive $suffix', 23, FALSE) RETURNING court_id"
+                 VALUES ('P5-CRT-FIX-IN', 'Synthetic P5 Court Inactive', 23, FALSE)
+                 ON CONFLICT (court_code) DO UPDATE SET is_active = FALSE
+                 RETURNING court_id"
             )->fetchColumn();
             $created['court_ids'] = [$courtAId, $courtBId, $courtNoSealId, $courtInactiveId];
 

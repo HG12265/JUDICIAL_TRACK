@@ -22,6 +22,7 @@ require_once $root . '/tests/phase03/Phase03SecurityAndAdminTest.php';
 require_once $root . '/tests/phase04/Phase04WorkspacesTest.php';
 require_once $root . '/tests/phase05/Phase05CaseRegistrationTest.php';
 require_once $root . '/tests/phase06/Phase06QrManagementTest.php';
+require_once $root . '/tests/phase07/Phase07MovementTest.php';
 
 $homeRunner = new HomepageRegressionRunner($root);
 $homeExit = $homeRunner->run();
@@ -50,4 +51,8 @@ echo PHP_EOL;
 $p6Runner = new Phase06QrManagementTestRunner($root);
 $p6Exit = $p6Runner->run();
 
-exit(($homeExit === 0 && $dbExit === 0 && $p3Exit === 0 && $p4Exit === 0 && $p5Exit === 0 && $p6Exit === 0) ? 0 : 1);
+echo PHP_EOL;
+$p7Runner = new Phase07MovementTestRunner($root);
+$p7Exit = $p7Runner->run();
+
+exit(($homeExit === 0 && $dbExit === 0 && $p3Exit === 0 && $p4Exit === 0 && $p5Exit === 0 && $p6Exit === 0 && $p7Exit === 0) ? 0 : 1);

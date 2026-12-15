@@ -12,6 +12,7 @@ require_once dirname(__DIR__) . '/includes/services/WorkspaceScopeService.php';
 require_once dirname(__DIR__) . '/includes/services/DocumentIndexService.php';
 require_once dirname(__DIR__) . '/includes/services/CaseRegistrationService.php';
 require_once dirname(__DIR__) . '/includes/services/QrCodeService.php';
+require_once dirname(__DIR__) . '/includes/services/CustodyService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -26,6 +27,7 @@ $commonFiling = OrganisationService::getCommonFilingSection($pdo);
 $orgMetrics = WorkspaceScopeService::getCommonFilingMetrics($pdo, $cfSectionId);
 $caseMetrics = CaseRegistrationService::getDashboardMetrics($pdo, $cfSectionId);
 $qrMetrics = QrCodeService::getDashboardQrMetrics($pdo, $cfSectionId);
+$mvStats = CustodyService::getDashboardMovementStats($pdo, $authUser);
 $recentCases = CaseRegistrationService::listRegisteredCases($pdo, $cfSectionId, [], 1, 8);
 $courtsPreview = WorkspaceScopeService::listActiveCourtDestinations($pdo, '', '', 1, 8);
 
@@ -46,8 +48,11 @@ WorkspaceLayout::begin('Common Filing Dashboard', 'dashboard', $authUser, Worksp
     </div>
     <div class="table-actions">
         <a class="btn btn-primary" href="/filing/cases/create.php">+ Register New Case</a>
-        <?php if (AccessControl::hasPermission($authUser, 'QR_ISSUE_AND_PRINT')): ?>
-            <a class="btn btn-gold" href="/filing/qr/index.php">QR Code Management</a>
+        <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')): ?>
+            <a class="btn btn-gold" href="/movement/dispatch.php">Dispatch (QR Scan)</a>
+        <?php endif; ?>
+        <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')): ?>
+            <a class="btn btn-secondary" href="/movement/receive.php">Receive (QR Scan)</a>
         <?php endif; ?>
         <a class="btn btn-secondary" href="/filing/cases/index.php">Registered Cases</a>
     </div>
@@ -88,9 +93,15 @@ WorkspaceLayout::begin('Common Filing Dashboard', 'dashboard', $authUser, Worksp
     </article>
 
     <article class="stat-card">
-        <div class="stat-label">Available Courts</div>
-        <div class="stat-value"><?= e($orgMetrics['active_courts']) ?></div>
-        <div class="stat-note"><?= e($orgMetrics['cf_active_staff']) ?> active Common Filing staff</div>
+        <div class="stat-label">Dispatched &mdash; In Transit</div>
+        <div class="stat-value"><?= e($mvStats['dispatched_in_transit']) ?></div>
+        <div class="stat-note"><?= e($mvStats['bundles_in_custody']) ?> bundles currently in Common Filing custody</div>
+    </article>
+
+    <article class="stat-card">
+        <div class="stat-label">Incoming Files / Received</div>
+        <div class="stat-value"><?= e($mvStats['incoming_count']) ?> / <?= e($mvStats['received_count']) ?></div>
+        <div class="stat-note"><?= e($orgMetrics['active_courts']) ?> active courts configured</div>
     </article>
 </section>
 

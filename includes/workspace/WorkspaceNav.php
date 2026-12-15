@@ -39,6 +39,11 @@ final class WorkspaceNav
         }
 
         if (AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS')) {
+            $groups['File Movement'] = [
+                ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'],
+                ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'],
+                ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'],
+            ];
             $groups['Monitoring'] = [
                 ['key' => 'activity', 'label' => 'Court Activity', 'href' => '/court/activity/index.php', 'icon' => '&#9776;'],
             ];
@@ -62,6 +67,18 @@ final class WorkspaceNav
             ],
         ];
 
+        $mvItems = [];
+        if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
+            $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
+        }
+        if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
+            $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
+        }
+        $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
+        $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
+        $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
+        $groups['File Movement'] = $mvItems;
+
         if (AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS')) {
             $groups['Monitoring'] = [
                 ['key' => 'activity', 'label' => 'Section Activity', 'href' => '/section/activity.php', 'icon' => '&#9776;'],
@@ -84,6 +101,18 @@ final class WorkspaceNav
                 ['key' => 'assignment', 'label' => 'My Assignment', 'href' => '/table/assignment.php', 'icon' => '&#9823;'],
             ],
         ];
+
+        $mvItems = [];
+        if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
+            $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
+        }
+        if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
+            $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
+        }
+        $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
+        $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
+        $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
+        $groups['File Movement'] = $mvItems;
 
         if (AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS')) {
             $groups['Monitoring'] = [
@@ -116,6 +145,18 @@ final class WorkspaceNav
             ],
         ];
 
+        $mvItems = [];
+        if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
+            $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
+        }
+        if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
+            $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
+        }
+        $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
+        $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
+        $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
+        $groups['File Movement'] = $mvItems;
+
         if (AccessControl::hasPermission($authUser, 'QR_ISSUE_AND_PRINT')) {
             $groups['QR Identity Management'] = [
                 ['key' => 'qr_management', 'label' => 'QR Code Management', 'href' => '/filing/qr/index.php', 'icon' => '&#9638;'],
@@ -130,5 +171,23 @@ final class WorkspaceNav
         }
 
         return $groups;
+    }
+
+    /**
+     * Resolve sidebar navigation groups automatically for the user's single active role.
+     *
+     * @param array<string, mixed> $authUser
+     * @return array<string, array<int, array{key: string, label: string, href: string, icon: string}>>
+     */
+    public static function navForUser(array $authUser): array
+    {
+        $roleCode = (string) ($authUser['active_assignment']['role_code'] ?? '');
+        return match ($roleCode) {
+            'COURT_ADMIN'         => self::courtNav($authUser),
+            'SECTION_STAFF'       => self::sectionNav($authUser),
+            'TABLE_STAFF'         => self::tableNav($authUser),
+            'COMMON_FILING_STAFF' => self::filingNav($authUser),
+            default               => [],
+        };
     }
 }

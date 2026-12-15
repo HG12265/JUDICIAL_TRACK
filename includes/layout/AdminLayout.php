@@ -39,6 +39,11 @@ final class AdminLayout
                 ['key' => 'roles', 'label' => 'Roles & Permissions', 'href' => '/admin/roles/index.php', 'icon' => '&#9733;'],
                 ['key' => 'assignments', 'label' => 'Access Assignments', 'href' => '/admin/roles/assignments.php', 'icon' => '&#8644;'],
             ],
+            'File Movement' => [
+                ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'],
+                ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'],
+                ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'],
+            ],
             'Administration' => [
                 ['key' => 'audit', 'label' => 'Audit Logs', 'href' => '/admin/audit/index.php', 'icon' => '&#9776;'],
                 ['key' => 'settings', 'label' => 'Account Settings', 'href' => '/change-password.php', 'icon' => '&#9881;'],
@@ -52,6 +57,7 @@ final class AdminLayout
     <title><?= e($pageTitle) ?> — JUDICIAL TRACK</title>
     <link rel="icon" type="image/svg+xml" href="/assets/icons/brand-mark.svg">
     <link rel="stylesheet" href="/assets/css/portal.css">
+    <link rel="stylesheet" href="/assets/css/movement.css">
 </head>
 <body>
 <div class="admin-shell" id="admin-shell">

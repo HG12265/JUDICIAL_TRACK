@@ -8,6 +8,7 @@ require_once dirname(__DIR__) . '/includes/services/AuditService.php';
 require_once dirname(__DIR__) . '/includes/auth/AuthService.php';
 require_once dirname(__DIR__) . '/includes/middleware/AccessControl.php';
 require_once dirname(__DIR__) . '/includes/services/WorkspaceScopeService.php';
+require_once dirname(__DIR__) . '/includes/services/CustodyService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -22,6 +23,7 @@ $tableId = (int) $active['table_id'];
 
 $table = WorkspaceScopeService::getScopedSectionTable($pdo, $courtId, $sectionId, $tableId);
 $coAssigned = WorkspaceScopeService::listCoAssignedTableStaff($pdo, $tableId);
+$mvStats = CustodyService::getDashboardMovementStats($pdo, $authUser);
 
 WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, WorkspaceNav::tableNav($authUser), [
     ['label' => 'Dashboard', 'href' => null],
@@ -36,10 +38,44 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
             Table Code: <span class="mono"><?= e($table['table_code'] ?? $active['table_code']) ?></span>
         </p>
     </div>
-    <span class="badge <?= !empty($table['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
-        <?= !empty($table['is_active']) ? 'Table Active' : 'Table Inactive' ?>
-    </span>
+    <div class="table-actions">
+        <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')): ?>
+            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php">Dispatch (QR Scan)</a>
+        <?php endif; ?>
+        <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')): ?>
+            <a class="btn btn-gold btn-sm" href="/movement/receive.php">Receive (QR Scan)</a>
+        <?php endif; ?>
+        <span class="badge <?= !empty($table['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
+            <?= !empty($table['is_active']) ? 'Table Active' : 'Table Inactive' ?>
+        </span>
+    </div>
 </div>
+
+<section class="stats-grid" aria-label="Work Table Movement Summary">
+    <article class="stat-card">
+        <div class="stat-label">Incoming Files</div>
+        <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
+        <div class="stat-note">Addressed to this work table</div>
+    </article>
+
+    <article class="stat-card">
+        <div class="stat-label">Dispatched &mdash; In Transit</div>
+        <div class="stat-value"><?= e($mvStats['dispatched_in_transit']) ?></div>
+        <div class="stat-note">Outgoing dispatches awaiting receipt</div>
+    </article>
+
+    <article class="stat-card">
+        <div class="stat-label">Files Received</div>
+        <div class="stat-value"><?= e($mvStats['received_count']) ?></div>
+        <div class="stat-note">Verified receipts at this table</div>
+    </article>
+
+    <article class="stat-card">
+        <div class="stat-label">In Verified Custody</div>
+        <div class="stat-value"><?= e($mvStats['bundles_in_custody']) ?></div>
+        <div class="stat-note">Bundles currently held at table</div>
+    </article>
+</section>
 
 <section class="panel" aria-labelledby="table-identity-title">
     <div class="panel-header">
@@ -87,10 +123,11 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
                 Your workspace is strictly isolated to <strong><?= e($table['table_name'] ?? $active['table_name']) ?></strong>
                 (<span class="mono"><?= e($table['table_code'] ?? $active['table_code']) ?></span>).
             </p>
-            <p class="form-help" style="margin-top: 8px;">
-                QR scanning, bundle and document dispatch, receipt acknowledgement, and custody ledger operations
-                for this physical work table will be activated in upcoming operational phases.
-            </p>
+            <div class="table-actions" style="margin-top: 10px;">
+                <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($mvStats['incoming_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/dispatched.php">Dispatched Files</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
+            </div>
         </div>
     </section>
 

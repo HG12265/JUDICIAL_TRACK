@@ -73,9 +73,9 @@ final class OrganisationService
 
         $pdo->beginTransaction();
         try {
-            $totalCourts = (int) $pdo->query('SELECT COUNT(*) FROM courts')->fetchColumn();
+            $totalCourts = (int) $pdo->query('SELECT COUNT(*) FROM courts WHERE is_active = TRUE')->fetchColumn();
             if ($totalCourts >= self::MAX_COURTS) {
-                throw new RuntimeException(sprintf('Maximum configured court limit (%d) reached.', self::MAX_COURTS));
+                throw new RuntimeException(sprintf('Maximum active court limit (%d) reached.', self::MAX_COURTS));
             }
 
             $dup = $pdo->prepare('SELECT 1 FROM courts WHERE court_code = :code OR LOWER(court_name) = LOWER(:name) LIMIT 1');
@@ -201,6 +201,13 @@ final class OrganisationService
             $before = self::getCourt($pdo, $courtId);
             if ($before === null) {
                 throw new RuntimeException('Selected court does not exist.');
+            }
+
+            if ($active && !(bool) $before['is_active']) {
+                $activeCourts = (int) $pdo->query('SELECT COUNT(*) FROM courts WHERE is_active = TRUE')->fetchColumn();
+                if ($activeCourts >= self::MAX_COURTS) {
+                    throw new RuntimeException(sprintf('Maximum active court limit (%d) reached.', self::MAX_COURTS));
+                }
             }
 
             if (!$active) {
@@ -487,6 +494,13 @@ final class OrganisationService
                 throw new RuntimeException('Court section not found.');
             }
 
+            if ($active && !(bool) $before['is_active']) {
+                $activeCourts = (int) $pdo->query('SELECT COUNT(*) FROM courts WHERE is_active = TRUE')->fetchColumn();
+                if ($activeCourts >= self::MAX_COURTS) {
+                    throw new RuntimeException(sprintf('Maximum active court limit (%d) reached.', self::MAX_COURTS));
+                }
+            }
+
             if (!$active) {
                 $tblStmt = $pdo->prepare('SELECT COUNT(*) FROM section_tables WHERE section_id = :sid AND is_active = TRUE');
                 $tblStmt->execute([':sid' => $sectionId]);
@@ -729,6 +743,13 @@ final class OrganisationService
             $before = self::getTable($pdo, $tableId);
             if ($before === null) {
                 throw new RuntimeException('Physical work table not found.');
+            }
+
+            if ($active && !(bool) $before['is_active']) {
+                $activeCourts = (int) $pdo->query('SELECT COUNT(*) FROM courts WHERE is_active = TRUE')->fetchColumn();
+                if ($activeCourts >= self::MAX_COURTS) {
+                    throw new RuntimeException(sprintf('Maximum active court limit (%d) reached.', self::MAX_COURTS));
+                }
             }
 
             if (!$active) {

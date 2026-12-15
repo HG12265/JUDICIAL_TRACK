@@ -1,0 +1,319 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * JUDICIAL TRACK — Workflow Rules, Dependent Destination Options & Route Validation Service
+ * Enforces workflow_rules, court-section-table hierarchy, mandatory checkpoint guards,
+ * Common Filing -> Sealing prefill/lock, and mandatory Other destination option.
+ */
+
+if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string) $_SERVER['SCRIPT_FILENAME']) === __FILE__) {
+    http_response_code(403);
+    exit('Access denied.');
+}
+
+final class WorkflowValidationService
+{
+    /**
+     * Build permitted internal destination options (courts, sections, work tables) and prefill
+     * defaults for an operational actor dispatching a scanned CASE_BUNDLE or DOCUMENT.
+     *
+     * @param array<string, mixed> $actor
+     * @param array<string, mixed> $item
+     * @return array{
+     *     internal_allowed: bool,
+     *     internal_blocked_reason: ?string,
+     *     prefill_court_id: ?int,
+     *     prefill_section_id: ?int,
+     *     courts: array<int, array<string, mixed>>,
+     *     sections: array<int, array<string, mixed>>,
+     *     tables: array<int, array<string, mixed>>
+     * }
+     */
+    public static function getDispatchDestinationOptions(PDO $pdo, array $actor, array $item): array
+    {
+        $srcTypeCode = (string) ($actor['section_type_code'] ?? '');
+        $caseCourtId = (int) $item['original_court_id'];
+        $intendedSealingId = !empty($item['intended_sealing_section_id']) ? (int) $item['intended_sealing_section_id'] : null;
+
+        // Check future Phase 08 processing checkpoints for Sealing & Scrutiny
+        if ($srcTypeCode === 'SEALING') {
+            return [
+                'internal_allowed'        => false,
+                'internal_blocked_reason' => 'Forwarding from Sealing Section to Scrutiny requires Sealing verification checkpoint (Phase 08). Mandatory Other destination remains available if authorised.',
+                'prefill_court_id'        => null,
+                'prefill_section_id'      => null,
+                'courts'                  => [],
+                'sections'                => [],
+                'tables'                  => [],
+            ];
+        }
+
+        if ($srcTypeCode === 'SCRUTINY' && empty($item['permanent_case_number'])) {
+            return [
+                'internal_allowed'        => false,
+                'internal_blocked_reason' => 'Forwarding from Scrutiny requires permanent case number verification (Phase 08). Mandatory Other destination remains available if authorised.',
+                'prefill_court_id'        => null,
+                'prefill_section_id'      => null,
+                'courts'                  => [],
+                'sections'                => [],
+                'tables'                  => [],
+            ];
+        }
+
+        // Load active workflow rules originating from the actor's section type (excluding inter-court Scrutiny transfer until Phase 10)
+        $ruleStmt = $pdo->prepare(
+            "SELECT wr.rule_code, wr.destination_section_type_id, wr.purpose_id,
+                    wr.requires_same_court, wr.requires_authorisation_ref,
+                    dst.type_code AS dest_type_code, dst.type_name AS dest_type_name
+             FROM workflow_rules wr
+             JOIN section_types src ON src.section_type_id = wr.source_section_type_id
+             JOIN section_types dst ON dst.section_type_id = wr.destination_section_type_id
+             WHERE src.type_code = :src_code
+               AND wr.is_active = TRUE
+               AND wr.rule_code <> 'SCRUTINY_TRANSFER'"
+        );
+        $ruleStmt->execute([':src_code' => $srcTypeCode]);
+        $rules = $ruleStmt->fetchAll();
+
+        if (count($rules) === 0) {
+            return [
+                'internal_allowed'        => false,
+                'internal_blocked_reason' => 'No active internal dispatch workflow rule applies from ' . $actor['section_name'] . ' at this stage. Use Other destination if sending externally.',
+                'prefill_court_id'        => null,
+                'prefill_section_id'      => null,
+                'courts'                  => [],
+                'sections'                => [],
+                'tables'                  => [],
+            ];
+        }
+
+        $allowedDestTypeIds = array_values(array_unique(array_map(
+            static fn (array $r): int => (int) $r['destination_section_type_id'],
+            $rules
+        )));
+        $typeIdPlaceholders = implode(',', $allowedDestTypeIds);
+
+        // Determine permitted target court(s)
+        $targetCourtIds = [];
+        if ($srcTypeCode === 'COMMON_FILING') {
+            $targetCourtIds = [$caseCourtId];
+        } else {
+            $targetCourtIds = [$actor['court_id'] !== null ? (int) $actor['court_id'] : $caseCourtId];
+        }
+        $courtPlaceholders = implode(',', array_map('intval', $targetCourtIds));
+
+        $courts = $pdo->query(
+            "SELECT court_id, court_code, court_name
+             FROM courts
+             WHERE is_active = TRUE AND court_id IN ($courtPlaceholders)
+             ORDER BY display_order ASC, court_name ASC"
+        )->fetchAll();
+
+        $secSql = "SELECT s.section_id, s.court_id, s.section_code, s.section_name, st.type_code, st.type_name
+                   FROM sections s
+                   JOIN section_types st ON st.section_type_id = s.section_type_id
+                   WHERE s.is_active = TRUE
+                     AND s.scope_level = 'COURT'
+                     AND s.court_id IN ($courtPlaceholders)
+                     AND s.section_type_id IN ($typeIdPlaceholders)
+                     AND s.section_id <> :self_sid";
+        $secParams = [':self_sid' => (int) $actor['section_id']];
+        if ($srcTypeCode === 'COMMON_FILING' && $intendedSealingId !== null) {
+            $secSql .= ' AND s.section_id = :seal_id';
+            $secParams[':seal_id'] = $intendedSealingId;
+        }
+        $secSql .= ' ORDER BY s.section_name ASC';
+        $secStmt = $pdo->prepare($secSql);
+        $secStmt->execute($secParams);
+        $sections = $secStmt->fetchAll();
+
+        $tables = [];
+        if (count($sections) > 0) {
+            $secIds = implode(',', array_map(static fn (array $s): int => (int) $s['section_id'], $sections));
+            $tables = $pdo->query(
+                "SELECT table_id, section_id, court_id, table_code, table_name
+                 FROM section_tables
+                 WHERE is_active = TRUE AND section_id IN ($secIds)
+                 ORDER BY table_name ASC"
+            )->fetchAll();
+        }
+
+        $prefillCourtId = count($courts) === 1 ? (int) $courts[0]['court_id'] : null;
+        $prefillSectionId = null;
+        if ($srcTypeCode === 'COMMON_FILING' && $intendedSealingId !== null) {
+            foreach ($sections as $s) {
+                if ((int) $s['section_id'] === $intendedSealingId) {
+                    $prefillSectionId = $intendedSealingId;
+                    break;
+                }
+            }
+        } elseif (count($sections) === 1) {
+            $prefillSectionId = (int) $sections[0]['section_id'];
+        }
+
+        return [
+            'internal_allowed'        => count($courts) > 0 && count($sections) > 0,
+            'internal_blocked_reason' => count($sections) === 0
+                ? 'No active authorised destination section is configured for this court route.'
+                : null,
+            'prefill_court_id'        => $prefillCourtId,
+            'prefill_section_id'      => $prefillSectionId,
+            'courts'                  => $courts,
+            'sections'                => $sections,
+            'tables'                  => $tables,
+        ];
+    }
+
+    /**
+     * Strictly validate server-side dispatch destination (INTERNAL or OTHER) and return exact DB targets & purpose_id.
+     *
+     * @param array<string, mixed> $actor
+     * @param array<string, mixed> $item
+     * @param array<string, mixed> $input
+     * @return array{
+     *     destination_type: string,
+     *     purpose_id: int,
+     *     destination_court_id: ?int,
+     *     destination_section_id: ?int,
+     *     destination_table_id: ?int,
+     *     other_destination_text: ?string,
+     *     destination_label: string
+     * }
+     */
+    public static function validateDispatchDestination(PDO $pdo, array $actor, array $item, array $input): array
+    {
+        $destMode = strtoupper(Validator::cleanString((string) ($input['destination_type'] ?? ''), 20));
+        if (!in_array($destMode, ['INTERNAL', 'OTHER'], true)) {
+            throw new InvalidArgumentException('Select a valid Sent To destination or choose Other.');
+        }
+
+        if ($destMode === 'OTHER') {
+            $otherText = Validator::requireNonEmpty((string) ($input['other_destination_text'] ?? ''), 'Specify Destination', 255);
+            if (mb_strlen($otherText, 'UTF-8') < 3) {
+                throw new InvalidArgumentException('Specify Destination must be at least 3 characters.');
+            }
+            $purposeStmt = $pdo->prepare("SELECT purpose_id FROM movement_purposes WHERE purpose_code = 'OTHER_EXTERNAL_DISPATCH' AND is_active = TRUE LIMIT 1");
+            $purposeStmt->execute();
+            $purposeId = (int) $purposeStmt->fetchColumn();
+            if ($purposeId <= 0) {
+                throw new RuntimeException('Reference movement purpose OTHER_EXTERNAL_DISPATCH is not active.');
+            }
+
+            return [
+                'destination_type'       => 'OTHER',
+                'purpose_id'             => $purposeId,
+                'destination_court_id'   => null,
+                'destination_section_id' => null,
+                'destination_table_id'   => null,
+                'other_destination_text' => $otherText,
+                'destination_label'      => 'Other: ' . $otherText,
+            ];
+        }
+
+        // INTERNAL destination validation
+        $srcTypeCode = (string) ($actor['section_type_code'] ?? '');
+        if ($srcTypeCode === 'SEALING') {
+            throw new RuntimeException('Sealing Section cannot forward internally until Phase 08 verification checkpoint is completed.');
+        }
+        if ($srcTypeCode === 'SCRUTINY' && empty($item['permanent_case_number'])) {
+            throw new RuntimeException('Scrutiny Section cannot forward internally until permanent case number verification is completed.');
+        }
+
+        $courtId = Validator::validatePositiveInt($input['destination_court_id'] ?? null, 'Destination Court');
+        $sectionId = Validator::validatePositiveInt($input['destination_section_id'] ?? null, 'Destination Section');
+        $tableId = Validator::validateOptionalPositiveInt($input['destination_table_id'] ?? null, 'Destination Work Table');
+
+        if ($sectionId === (int) $actor['section_id'] && $tableId === $actor['table_id']) {
+            throw new InvalidArgumentException('Destination cannot be the same physical location currently holding custody.');
+        }
+
+        $courtStmt = $pdo->prepare('SELECT court_id, court_code, court_name, is_active FROM courts WHERE court_id = :cid LIMIT 1');
+        $courtStmt->execute([':cid' => $courtId]);
+        $courtRow = $courtStmt->fetch();
+        if ($courtRow === false || empty($courtRow['is_active'])) {
+            throw new InvalidArgumentException('Selected destination court is invalid or inactive.');
+        }
+
+        $secStmt = $pdo->prepare(
+            "SELECT s.section_id, s.court_id, s.section_code, s.section_name, s.scope_level, s.is_active,
+                    st.section_type_id, st.type_code, st.type_name
+             FROM sections s
+             JOIN section_types st ON st.section_type_id = s.section_type_id
+             WHERE s.section_id = :sid
+             LIMIT 1"
+        );
+        $secStmt->execute([':sid' => $sectionId]);
+        $secRow = $secStmt->fetch();
+        if (
+            $secRow === false
+            || empty($secRow['is_active'])
+            || ($secRow['scope_level'] ?? '') !== 'COURT'
+            || (int) $secRow['court_id'] !== $courtId
+        ) {
+            throw new InvalidArgumentException('Selected destination section does not belong to the chosen active court.');
+        }
+
+        $tableLabel = '';
+        if ($tableId !== null) {
+            $tblStmt = $pdo->prepare(
+                'SELECT table_id, section_id, court_id, table_code, table_name, is_active
+                 FROM section_tables
+                 WHERE table_id = :tid
+                 LIMIT 1'
+            );
+            $tblStmt->execute([':tid' => $tableId]);
+            $tblRow = $tblStmt->fetch();
+            if (
+                $tblRow === false
+                || empty($tblRow['is_active'])
+                || (int) $tblRow['section_id'] !== $sectionId
+                || (int) $tblRow['court_id'] !== $courtId
+            ) {
+                throw new InvalidArgumentException('Selected destination work table does not belong to the chosen section and court.');
+            }
+            $tableLabel = ' / ' . (string) $tblRow['table_name'];
+        }
+
+        // Enforce workflow_rules strictly on source & destination section types
+        $ruleStmt = $pdo->prepare(
+            "SELECT wr.rule_code, wr.purpose_id, wr.requires_same_court
+             FROM workflow_rules wr
+             JOIN section_types src ON src.section_type_id = wr.source_section_type_id
+             WHERE src.type_code = :src_code
+               AND wr.destination_section_type_id = :dst_tid
+               AND wr.is_active = TRUE
+               AND wr.rule_code <> 'SCRUTINY_TRANSFER'
+             LIMIT 1"
+        );
+        $ruleStmt->execute([
+            ':src_code' => $srcTypeCode,
+            ':dst_tid'  => (int) $secRow['section_type_id'],
+        ]);
+        $rule = $ruleStmt->fetch();
+        if ($rule === false) {
+            throw new RuntimeException('Selected destination section is not an authorised workflow route from ' . $actor['section_name'] . '.');
+        }
+
+        if ($srcTypeCode === 'COMMON_FILING') {
+            if ($courtId !== (int) $item['original_court_id']) {
+                throw new RuntimeException('Common Filing can dispatch this case only to its registered destination court.');
+            }
+            if (!empty($item['intended_sealing_section_id']) && $sectionId !== (int) $item['intended_sealing_section_id']) {
+                throw new RuntimeException('Common Filing can dispatch this case only to its allocated Sealing Section.');
+            }
+        } elseif (!empty($rule['requires_same_court']) && $actor['court_id'] !== null && $courtId !== (int) $actor['court_id']) {
+            throw new RuntimeException('Cross-court dispatch is prohibited for this workflow route.');
+        }
+
+        return [
+            'destination_type'       => 'INTERNAL',
+            'purpose_id'             => (int) $rule['purpose_id'],
+            'destination_court_id'   => $courtId,
+            'destination_section_id' => $sectionId,
+            'destination_table_id'   => $tableId,
+            'other_destination_text' => null,
+            'destination_label'      => (string) $courtRow['court_name'] . ' — ' . (string) $secRow['section_name'] . $tableLabel,
+        ];
+    }
+}

@@ -8,6 +8,7 @@ require_once dirname(__DIR__) . '/includes/services/AuditService.php';
 require_once dirname(__DIR__) . '/includes/auth/AuthService.php';
 require_once dirname(__DIR__) . '/includes/middleware/AccessControl.php';
 require_once dirname(__DIR__) . '/includes/services/WorkspaceScopeService.php';
+require_once dirname(__DIR__) . '/includes/services/CustodyService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -22,6 +23,7 @@ $metrics = WorkspaceScopeService::getCourtMetrics($pdo, $courtId);
 $sectionsPage = WorkspaceScopeService::listCourtSectionsPaginated($pdo, $courtId, '', '', 1, 10);
 $canViewAccounts = AccessControl::hasPermission($authUser, 'USER_MANAGE_ACCOUNTS');
 $canViewAudit = AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS');
+$mvStats = CustodyService::getDashboardMovementStats($pdo, $authUser);
 $recentActivity = $canViewAudit
     ? WorkspaceScopeService::getScopedActivityLogs($pdo, $active, '', '', 1, 8)['rows']
     : [];
@@ -78,6 +80,12 @@ WorkspaceLayout::begin('Court Admin Dashboard', 'dashboard', $authUser, Workspac
             <div class="stat-note"><?= e($metrics['active_accounts']) ?> active accounts</div>
         </article>
     <?php endif; ?>
+
+    <article class="stat-card">
+        <div class="stat-label">Court File Movements</div>
+        <div class="stat-value"><?= e($mvStats['incoming_count']) ?> / <?= e($mvStats['received_count']) ?></div>
+        <div class="stat-note">Incoming in transit / received &middot; <a href="/movement/history.php">History</a></div>
+    </article>
 </section>
 
 <div class="<?= $canViewAudit ? 'two-col-panels' : '' ?>">

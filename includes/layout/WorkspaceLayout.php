@@ -49,6 +49,7 @@ final class WorkspaceLayout
     <title><?= e($pageTitle) ?> — JUDICIAL TRACK</title>
     <link rel="icon" type="image/svg+xml" href="/assets/icons/brand-mark.svg">
     <link rel="stylesheet" href="/assets/css/portal.css">
+    <link rel="stylesheet" href="/assets/css/movement.css">
 </head>
 <body>
 <div class="admin-shell" id="admin-shell">
@@ -178,6 +179,9 @@ final class WorkspaceLayout
 <script src="/assets/js/admin.js" defer></script>
 <script src="/assets/js/filing.js" defer></script>
 <script src="/assets/js/qr-management.js" defer></script>
+<script src="/assets/vendor/qr-decoder/jsQR.js" defer></script>
+<script src="/assets/js/qr-scanner.js" defer></script>
+<script src="/assets/js/movement.js" defer></script>
 </body>
 </html>
         <?php

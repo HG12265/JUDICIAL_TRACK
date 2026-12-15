@@ -11,6 +11,8 @@ require_once dirname(__DIR__, 2) . '/includes/services/DocumentIndexService.php'
 require_once dirname(__DIR__, 2) . '/includes/services/CaseRegistrationService.php';
 require_once dirname(__DIR__, 2) . '/includes/services/QrCodeService.php';
 require_once dirname(__DIR__, 2) . '/includes/services/QrLabelService.php';
+require_once dirname(__DIR__, 2) . '/includes/services/CustodyService.php';
+require_once dirname(__DIR__, 2) . '/includes/services/QrScannerService.php';
 require_once dirname(__DIR__, 2) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__, 2) . '/includes/layout/WorkspaceLayout.php';
 
@@ -132,6 +134,7 @@ foreach ($qrSummary['document_qrs'] as $dq) {
 }
 $bundleAffixed = !empty($qrSummary['bundle_affixed']);
 $bundlePrintCount = (int) ($bundleQr['print_count'] ?? 0);
+$mvTimeline = CustodyService::getCaseMovementTimeline($pdo, $caseId);
 
 WorkspaceLayout::begin('Case Details: ' . $case['temporary_case_number'], 'cases', $authUser, WorkspaceNav::filingNav($authUser), [
     ['label' => 'Registered Cases', 'href' => '/filing/cases/index.php'],
@@ -549,5 +552,98 @@ WorkspaceLayout::begin('Case Details: ' . $case['temporary_case_number'], 'cases
         </div>
     </section>
 </div>
+
+<section class="panel" aria-labelledby="case-mv-timeline-title">
+    <div class="panel-header">
+        <h2 class="panel-title" id="case-mv-timeline-title">
+            Bundle &amp; Individual Document Movement History (<?= e(count($mvTimeline['bundle_movements']) + count($mvTimeline['document_movements'])) ?>)
+        </h2>
+        <a class="btn btn-secondary btn-sm" href="/movement/history.php">All Movements</a>
+    </div>
+    <div class="panel-body">
+        <?php if (count($mvTimeline['bundle_movements']) === 0 && count($mvTimeline['document_movements']) === 0): ?>
+            <div class="empty-state">
+                <p class="empty-state-title">No dispatch or receipt movements recorded yet</p>
+                <p>Dispatching the bundle or an individual document via QR scan will append its timeline here.</p>
+            </div>
+        <?php else: ?>
+            <?php if (count($mvTimeline['bundle_movements']) > 0): ?>
+                <h3 style="margin: 0 0 8px; font-size: 0.96rem; color: var(--color-primary);">Bundle Movements</h3>
+                <div class="table-responsive" style="margin-bottom: 16px;">
+                    <table class="data-table">
+                        <thead><tr><th>Route (Source &rarr; Destination)</th><th>Dispatched</th><th>Received</th><th>Status</th><th>Action</th></tr></thead>
+                        <tbody>
+                            <?php foreach ($mvTimeline['bundle_movements'] as $bm): ?>
+                                <?php
+                                $srcTxt = QrScannerService::buildLocationLabel($bm['source_court_name'] ?? null, (string) $bm['source_section_name'], $bm['source_table_name'] ?? null);
+                                $dstTxt = ($bm['destination_type'] === 'OTHER')
+                                    ? ('Other: ' . (string) $bm['other_destination_text'])
+                                    : QrScannerService::buildLocationLabel($bm['destination_court_name'] ?? null, (string) ($bm['destination_section_name'] ?? ''), $bm['destination_table_name'] ?? null);
+                                ?>
+                                <tr>
+                                    <td><?= e($srcTxt) ?> &rarr; <strong><?= e($dstTxt) ?></strong></td>
+                                    <td>
+                                        <?= e($bm['dispatching_staff_name']) ?>
+                                        <div class="form-help mono"><?= e(CustodyService::formatKolkata((string) $bm['dispatched_at'])) ?></div>
+                                    </td>
+                                    <td>
+                                        <?php if (!empty($bm['received_at'])): ?>
+                                            <?= e($bm['receiving_staff_name']) ?>
+                                            <div class="form-help mono"><?= e(CustodyService::formatKolkata((string) $bm['received_at'])) ?></div>
+                                        <?php else: ?>
+                                            <span class="form-help">Awaiting receipt</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td><span class="badge <?= $bm['movement_status_code'] === 'RECEIVED' ? 'badge-active' : 'badge-gold' ?>"><?= e($bm['movement_status_code']) ?></span></td>
+                                    <td><a class="btn btn-secondary btn-sm" href="/movement/view.php?id=<?= e($bm['movement_id']) ?>">Details</a></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+
+            <?php if (count($mvTimeline['document_movements']) > 0): ?>
+                <h3 style="margin: 0 0 8px; font-size: 0.96rem; color: var(--color-primary);">Individual Document Movements</h3>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead><tr><th>Document</th><th>Route (Source &rarr; Destination)</th><th>Dispatched</th><th>Received</th><th>Status</th><th>Action</th></tr></thead>
+                        <tbody>
+                            <?php foreach ($mvTimeline['document_movements'] as $dm): ?>
+                                <?php
+                                $srcTxt = QrScannerService::buildLocationLabel($dm['source_court_name'] ?? null, (string) $dm['source_section_name'], $dm['source_table_name'] ?? null);
+                                $dstTxt = ($dm['destination_type'] === 'OTHER')
+                                    ? ('Other: ' . (string) $dm['other_destination_text'])
+                                    : QrScannerService::buildLocationLabel($dm['destination_court_name'] ?? null, (string) ($dm['destination_section_name'] ?? ''), $dm['destination_table_name'] ?? null);
+                                ?>
+                                <tr>
+                                    <td>
+                                        <span class="mono"><?= e($dm['document_reference']) ?></span>
+                                        <div class="form-help"><?= e($dm['document_title']) ?></div>
+                                    </td>
+                                    <td><?= e($srcTxt) ?> &rarr; <strong><?= e($dstTxt) ?></strong></td>
+                                    <td>
+                                        <?= e($dm['dispatching_staff_name']) ?>
+                                        <div class="form-help mono"><?= e(CustodyService::formatKolkata((string) $dm['dispatched_at'])) ?></div>
+                                    </td>
+                                    <td>
+                                        <?php if (!empty($dm['received_at'])): ?>
+                                            <?= e($dm['receiving_staff_name']) ?>
+                                            <div class="form-help mono"><?= e(CustodyService::formatKolkata((string) $dm['received_at'])) ?></div>
+                                        <?php else: ?>
+                                            <span class="form-help">Awaiting receipt</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td><span class="badge <?= $dm['movement_status_code'] === 'RECEIVED' ? 'badge-active' : 'badge-gold' ?>"><?= e($dm['movement_status_code']) ?></span></td>
+                                    <td><a class="btn btn-secondary btn-sm" href="/movement/view.php?id=<?= e($dm['movement_id']) ?>">Details</a></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        <?php endif; ?>
+    </div>
+</section>
 <?php
 WorkspaceLayout::end();

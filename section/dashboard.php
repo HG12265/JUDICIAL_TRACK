@@ -8,6 +8,7 @@ require_once dirname(__DIR__) . '/includes/services/AuditService.php';
 require_once dirname(__DIR__) . '/includes/auth/AuthService.php';
 require_once dirname(__DIR__) . '/includes/middleware/AccessControl.php';
 require_once dirname(__DIR__) . '/includes/services/WorkspaceScopeService.php';
+require_once dirname(__DIR__) . '/includes/services/CustodyService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -24,6 +25,7 @@ $tablesPage = WorkspaceScopeService::listSectionTablesPaginated($pdo, $courtId, 
 $activeTablesCount = WorkspaceScopeService::listSectionTablesPaginated($pdo, $courtId, $sectionId, '', 'active', 1, 1)['total'];
 $staffPage = WorkspaceScopeService::listSectionStaffPaginated($pdo, $sectionId, '', 1, 10);
 $subUnits = WorkspaceScopeService::listSectionSubUnits($pdo, $sectionId);
+$mvStats = CustodyService::getDashboardMovementStats($pdo, $authUser);
 $canViewAudit = AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS');
 $recentActivity = $canViewAudit
     ? WorkspaceScopeService::getScopedActivityLogs($pdo, $active, '', '', 1, 8)['rows']
@@ -56,34 +58,42 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
             Type: <?= e($section['type_name'] ?? '') ?>
         </p>
     </div>
-    <span class="badge <?= !empty($section['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
-        <?= !empty($section['is_active']) ? 'Section Active' : 'Section Inactive' ?>
-    </span>
+    <div class="table-actions">
+        <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')): ?>
+            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php">Dispatch (QR Scan)</a>
+        <?php endif; ?>
+        <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')): ?>
+            <a class="btn btn-gold btn-sm" href="/movement/receive.php">Receive (QR Scan)</a>
+        <?php endif; ?>
+        <span class="badge <?= !empty($section['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
+            <?= !empty($section['is_active']) ? 'Section Active' : 'Section Inactive' ?>
+        </span>
+    </div>
 </div>
 
 <section class="stats-grid" aria-label="Section Summary">
     <article class="stat-card">
-        <div class="stat-label">Section Status</div>
-        <div class="stat-value"><?= !empty($section['is_active']) ? 'Active' : 'Inactive' ?></div>
-        <div class="stat-note"><?= e($section['type_name'] ?? '') ?></div>
+        <div class="stat-label">Incoming Files</div>
+        <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
+        <div class="stat-note">Pending QR receipt scan</div>
     </article>
 
     <article class="stat-card">
-        <div class="stat-label">Physical Work Tables</div>
-        <div class="stat-value"><?= e($tablesPage['total']) ?></div>
-        <div class="stat-note"><?= e($activeTablesCount) ?> active workspaces</div>
+        <div class="stat-label">Dispatched &mdash; In Transit</div>
+        <div class="stat-value"><?= e($mvStats['dispatched_in_transit']) ?></div>
+        <div class="stat-note">Outgoing items awaiting receipt</div>
     </article>
 
     <article class="stat-card">
-        <div class="stat-label">Assigned Staff</div>
-        <div class="stat-value"><?= e($staffPage['total']) ?></div>
-        <div class="stat-note">Active assignments in this section</div>
+        <div class="stat-label">Files Received</div>
+        <div class="stat-value"><?= e($mvStats['received_count']) ?></div>
+        <div class="stat-note">Acknowledged receipts in section</div>
     </article>
 
     <article class="stat-card">
-        <div class="stat-label">Section Sub-Units</div>
-        <div class="stat-value"><?= e(count($subUnits)) ?></div>
-        <div class="stat-note">Configured functional sub-units</div>
+        <div class="stat-label">In Verified Custody</div>
+        <div class="stat-value"><?= e($mvStats['bundles_in_custody']) ?></div>
+        <div class="stat-note"><?= e($activeTablesCount) ?> active tables &middot; <?= e($staffPage['total']) ?> staff</div>
     </article>
 </section>
 
@@ -94,9 +104,11 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
     </div>
     <div class="panel-body">
         <p><?= e($readinessText) ?></p>
-        <p class="form-help" style="margin-top: 8px;">
-            Operational case bundle, document QR, and dispatch/receipt actions for this section will be enabled in upcoming operational phases.
-        </p>
+        <div class="table-actions" style="margin-top: 10px;">
+            <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($mvStats['incoming_count']) ?>)</a>
+            <a class="btn btn-secondary btn-sm" href="/movement/dispatched.php">Dispatched Files</a>
+            <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
+        </div>
     </div>
 </section>
 

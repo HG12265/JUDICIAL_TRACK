@@ -126,6 +126,10 @@ Dispatch event ledger.
 - **Concurrency:** `uq_movements_single_active_per_entity` prevents simultaneous `IN_TRANSIT` / `DISPATCHED_EXTERNAL` movements for the same `tracked_entity_id`.
 - **Protection:** `BEFORE DELETE` trigger prohibits deleting movement history.
 
+### `movement_bundle_documents` (Migration `015_phase07_movement_bundle_documents.sql`)
+Immutable dispatch-time snapshot of physically present bundle documents (`IN_BUNDLE`, `RETURNED_TO_BUNDLE`) that travel with a `CASE_BUNDLE` movement (`movement_id` + `document_id` unique). Independently detached/absent documents are excluded from bundle snapshots and custody updates.
+- **Protection:** `BEFORE UPDATE OR DELETE` trigger (`trg_movement_bundle_documents_immutable`) enforces strict immutability.
+
 ### `movement_receipts`
 Separate receipt acknowledgement table (`movement_id` is `UNIQUE`), guaranteeing dispatch never auto-acknowledges receipt and duplicate acknowledgements are blocked at the database level.
 - **Protection:** `BEFORE DELETE` trigger prohibits deleting receipts.
