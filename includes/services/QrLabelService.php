@@ -22,10 +22,10 @@ final class QrLabelService
     public const PRESETS = [
         'a4_sheet' => [
             'key'       => 'a4_sheet',
-            'label'     => 'A4 Label Sheet (2 Columns · 90mm × 52mm)',
-            'width_mm'  => 90,
-            'height_mm' => 52,
-            'qr_mm'     => 34,
+            'label'     => 'A4 Label Sheet (2×6 Grid · Compact A4)',
+            'width_mm'  => 92,
+            'height_mm' => 38,
+            'qr_mm'     => 32,
             'grid_cols' => 2,
         ],
         'bundle_standard' => [
@@ -76,7 +76,6 @@ final class QrLabelService
         <div class="qr-label-org">Salem District Judiciary</div>
         <div class="qr-label-badge">CASE BUNDLE</div>
         <div class="qr-label-ref mono">{$bundleRef}</div>
-        <div class="qr-label-notice">Authorised Portal Only</div>
     </div>
 </article>
 HTML;
@@ -95,7 +94,6 @@ HTML;
         <div class="qr-label-ref mono">{$docRef}</div>
         <div class="qr-label-sub mono">Bundle: {$bundleRef}</div>
         <div class="qr-label-type">{$docType}</div>
-        <div class="qr-label-notice">Authorised Portal Only</div>
     </div>
 </article>
 HTML;
