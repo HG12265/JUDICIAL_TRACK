@@ -965,36 +965,6 @@ a {
     border: 0;
 }
 
-.sidebar-switcher-group {
-    padding: 4px 10px 12px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.workspace-switcher-form {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.workspace-switcher-select {
-    width: 100%;
-    padding: 7px 10px;
-    border-radius: var(--radius-sm);
-    border: 1px solid rgba(184, 155, 94, 0.45);
-    background-color: var(--color-deep-blue);
-    color: var(--color-white);
-    font-family: inherit;
-    font-size: 0.8rem;
-}
-
-.workspace-switcher-btn {
-    width: 100%;
-}
-
-.admin-shell.is-sidebar-collapsed .sidebar-switcher-group {
-    display: none;
-}
-
 .topbar-role-pill {
     color: var(--color-deep-blue);
     font-weight: 700;

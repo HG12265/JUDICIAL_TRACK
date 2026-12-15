@@ -383,18 +383,35 @@ final class Phase03SecurityAndAdminTestRunner
             );
 
             $secRoleIdCheck = (int) $pdo->query("SELECT role_id FROM roles WHERE role_code = 'SECTION_STAFF'")->fetchColumn();
-            UserAdminService::assignRole($pdo, [
-                'user_id'    => $clerkUserId,
+            $secondRoleBlocked = false;
+            try {
+                UserAdminService::assignRole($pdo, [
+                    'user_id'    => $clerkUserId,
+                    'role_id'    => $secRoleIdCheck,
+                    'court_id'   => $courtAId,
+                    'section_id' => $secAId,
+                ], $saUserId, '127.0.0.1');
+            } catch (RuntimeException $e) {
+                $secondRoleBlocked = true;
+            }
+            $this->assertTrue($secondRoleBlocked, 'P3-RBAC-05a: Second active role assignment rejected under single-role enforcement');
+
+            UserAdminService::replaceUserAssignment($pdo, $clerkUserId, [
                 'role_id'    => $secRoleIdCheck,
                 'court_id'   => $courtAId,
                 'section_id' => $secAId,
             ], $saUserId, '127.0.0.1');
+            $oldSessAfterReplace = AuthService::resolveAuthenticatedUser($pdo);
+            $_SESSION = [];
+            $reloginSec = AuthService::authenticate($pdo, 'synth_clerk_' . $suffix, $userPwd, '127.0.0.1', 'PHP-Test');
             $resolvedWithSec = AuthService::resolveAuthenticatedUser($pdo);
             $this->assertTrue(
-                $resolvedWithSec !== null
+                $oldSessAfterReplace === null
+                && $reloginSec['ok']
+                && $resolvedWithSec !== null
                 && !$resolvedWithSec['is_super_admin']
-                && in_array('SECTION_STAFF', $resolvedWithSec['role_codes'], true),
-                'P3-RBAC-05: Section Staff assignment resolved without Super Admin privileges'
+                && $resolvedWithSec['role_codes'] === ['SECTION_STAFF'],
+                'P3-RBAC-05b: Replaced Section Staff assignment invalidates old session and resolves without Super Admin privileges'
             );
 
             // Duplicate username rejected

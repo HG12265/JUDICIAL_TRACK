@@ -83,38 +83,107 @@ AdminLayout::begin('User Account Management', 'users', $authUser, [
 <?php endif; ?>
 
 <?php if ($viewUser !== null): ?>
+    <?php
+    $activeViewAssignments = array_values(array_filter(
+        $viewAssignments,
+        static fn (array $a): bool => (bool) $a['is_active']
+    ));
+    $historicalViewAssignments = array_values(array_filter(
+        $viewAssignments,
+        static fn (array $a): bool => !(bool) $a['is_active']
+    ));
+    $currentSingle = count($activeViewAssignments) === 1 ? $activeViewAssignments[0] : null;
+    ?>
     <section class="panel" aria-labelledby="user-detail-title">
         <div class="panel-header">
             <h2 class="panel-title" id="user-detail-title">
                 User Details: <?= e($viewUser['username']) ?> (<?= e($viewUser['full_name']) ?>)
             </h2>
-            <a class="btn btn-secondary btn-sm" href="/admin/users/index.php">Close Details</a>
+            <div class="table-actions">
+                <?php if (count($activeViewAssignments) === 1): ?>
+                    <a class="btn btn-gold btn-sm" href="/admin/roles/assignments.php?change_user=<?= e($viewUser['user_id']) ?>">Change Role / Assignment</a>
+                <?php elseif (count($activeViewAssignments) > 1): ?>
+                    <a class="btn btn-danger-outline btn-sm" href="/admin/roles/reconcile.php?user_id=<?= e($viewUser['user_id']) ?>">Reconcile Conflicting Roles</a>
+                <?php endif; ?>
+                <a class="btn btn-secondary btn-sm" href="/admin/users/index.php">Close Details</a>
+            </div>
         </div>
         <div class="panel-body">
+            <div class="meta-list" style="margin-bottom: 18px;">
+                <div class="meta-item">
+                    <span class="meta-item-label">Employee Code</span>
+                    <span class="meta-item-value mono"><?= e($viewUser['employee_code']) ?></span>
+                </div>
+                <div class="meta-item">
+                    <span class="meta-item-label">Account Status</span>
+                    <span class="meta-item-value"><?= e($viewUser['account_status']) ?></span>
+                </div>
+                <div class="meta-item">
+                    <span class="meta-item-label">Current Role</span>
+                    <span class="meta-item-value">
+                        <?php if (count($activeViewAssignments) > 1): ?>
+                            CONFLICT (<?= e(count($activeViewAssignments)) ?> Active Roles)
+                        <?php elseif ($currentSingle !== null): ?>
+                            <?= e($currentSingle['role_name']) ?>
+                        <?php else: ?>
+                            No Active Role
+                        <?php endif; ?>
+                    </span>
+                </div>
+                <div class="meta-item">
+                    <span class="meta-item-label">Current Court</span>
+                    <span class="meta-item-value">
+                        <?php if ($currentSingle !== null): ?>
+                            <?= e($currentSingle['assignment_scope'] === 'DISTRICT' ? 'District-Wide' : ($currentSingle['assignment_scope'] === 'COMMON_FILING' ? 'District Common Filing' : ($currentSingle['court_name'] ?? '—'))) ?>
+                        <?php else: ?>
+                            &mdash;
+                        <?php endif; ?>
+                    </span>
+                </div>
+                <div class="meta-item">
+                    <span class="meta-item-label">Current Section</span>
+                    <span class="meta-item-value"><?= e($currentSingle['section_name'] ?? '—') ?></span>
+                </div>
+                <div class="meta-item">
+                    <span class="meta-item-label">Current Physical Work Table</span>
+                    <span class="meta-item-value"><?= e($currentSingle['table_name'] ?? '—') ?></span>
+                </div>
+            </div>
             <p class="form-help" style="margin-bottom: 14px;">
-                Employee Code: <strong class="mono"><?= e($viewUser['employee_code']) ?></strong> &middot;
-                Status: <strong><?= e($viewUser['account_status']) ?></strong> &middot;
                 Password Change Required: <strong><?= $viewUser['must_change_password'] ? 'Yes' : 'No' ?></strong> &middot;
                 Last Sign-In: <strong class="mono"><?= e($viewUser['last_login_at'] ?? 'Never') ?></strong>
             </p>
-            <h3 class="panel-title" style="margin-bottom: 10px;">Authorised Assignments</h3>
-            <div class="table-responsive">
-                <table class="data-table">
-                    <thead><tr><th>Role</th><th>Scope</th><th>Court</th><th>Section</th><th>Work Table</th><th>Status</th></tr></thead>
-                    <tbody>
-                        <?php foreach ($viewAssignments as $a): ?>
-                            <tr>
-                                <td><?= e($a['role_name']) ?></td>
-                                <td><span class="badge badge-navy"><?= e($a['assignment_scope']) ?></span></td>
-                                <td><?= e($a['court_name'] ?? 'District') ?></td>
-                                <td><?= e($a['section_name'] ?? '—') ?></td>
-                                <td><?= e($a['table_name'] ?? '—') ?></td>
-                                <td><span class="badge <?= $a['is_active'] ? 'badge-active' : 'badge-inactive' ?>"><?= $a['is_active'] ? 'Active' : 'Inactive' ?></span></td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
+
+            <?php if (count($activeViewAssignments) > 1): ?>
+                <div class="alert alert-error" role="alert">
+                    <strong>Conflict Detected:</strong> This user holds <?= e(count($activeViewAssignments)) ?> active assignments.
+                    <a href="/admin/roles/reconcile.php?user_id=<?= e($viewUser['user_id']) ?>"><strong>Resolve conflict explicitly &rarr;</strong></a>
+                </div>
+            <?php endif; ?>
+
+            <h3 class="panel-title" style="margin-bottom: 10px;">Assignment History (<?= e(count($historicalViewAssignments)) ?>)</h3>
+            <?php if (count($historicalViewAssignments) === 0): ?>
+                <p class="form-help">No historical or revoked assignments recorded for this user.</p>
+            <?php else: ?>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead><tr><th>Role</th><th>Scope</th><th>Court</th><th>Section</th><th>Work Table</th><th>Revoked / Ended</th><th>Status</th></tr></thead>
+                        <tbody>
+                            <?php foreach ($historicalViewAssignments as $a): ?>
+                                <tr>
+                                    <td><?= e($a['role_name']) ?></td>
+                                    <td><span class="badge badge-navy"><?= e($a['assignment_scope']) ?></span></td>
+                                    <td><?= e($a['court_name'] ?? ($a['assignment_scope'] === 'DISTRICT' ? 'District-Wide' : 'Common Filing')) ?></td>
+                                    <td><?= e($a['section_name'] ?? '—') ?></td>
+                                    <td><?= e($a['table_name'] ?? '—') ?></td>
+                                    <td class="mono"><?= e($a['effective_until'] ? substr((string) $a['effective_until'], 0, 19) : substr((string) $a['created_at'], 0, 19)) ?></td>
+                                    <td><span class="badge badge-inactive">Historical / Revoked</span></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
         </div>
     </section>
 <?php endif; ?>
@@ -251,9 +320,9 @@ AdminLayout::begin('User Account Management', 'users', $authUser, [
                 <div class="form-field" data-scope-wrap="table" hidden>
                     <label class="form-label" for="table_id">Assigned Physical Work Table</label>
                     <select class="form-select" id="table_id" name="table_id" data-table-select>
-                        <option value="">Select Physical Work Table</option>
+                        <option value="">Select Physical Work Table (Optional for Common Filing)</option>
                         <?php foreach ($tables as $tbl): ?>
-                            <option value="<?= e($tbl['table_id']) ?>" data-section-id="<?= e($tbl['section_id']) ?>">
+                            <option value="<?= e($tbl['table_id']) ?>" data-section-id="<?= e($tbl['section_id']) ?>" data-court-id="<?= e($tbl['court_id'] ?? '') ?>">
                                 <?= e($tbl['table_name']) ?> (<?= e($tbl['table_code']) ?>)
                             </option>
                         <?php endforeach; ?>
@@ -312,7 +381,8 @@ AdminLayout::begin('User Account Management', 'users', $authUser, [
                     <tr>
                         <th>Username</th>
                         <th>Staff Member</th>
-                        <th>Active Roles &amp; Scope</th>
+                        <th>Current Role</th>
+                        <th>Current Organisational Scope</th>
                         <th>Status</th>
                         <th>Last Login</th>
                         <th>Actions</th>
@@ -326,7 +396,34 @@ AdminLayout::begin('User Account Management', 'users', $authUser, [
                                 <?= e($u['full_name']) ?>
                                 <div class="form-help mono"><?= e($u['employee_code']) ?> &middot; <?= e($u['designation']) ?></div>
                             </td>
-                            <td><?= e($u['active_roles_summary']) ?></td>
+                            <td>
+                                <?php if ((int) ($u['active_assignment_count'] ?? 0) > 1): ?>
+                                    <span class="badge badge-deactivated">Conflict (<?= e($u['active_assignment_count']) ?>)</span>
+                                <?php elseif (!empty($u['active_role_name'])): ?>
+                                    <span class="badge badge-navy"><?= e($u['active_role_name']) ?></span>
+                                <?php else: ?>
+                                    <span class="badge badge-inactive">Unassigned</span>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <?php if ((int) ($u['active_assignment_count'] ?? 0) > 1): ?>
+                                    <a href="/admin/roles/reconcile.php?user_id=<?= e($u['user_id']) ?>"><strong>Reconcile Conflicting Roles &rarr;</strong></a>
+                                <?php elseif (($u['active_assignment_scope'] ?? '') === 'DISTRICT'): ?>
+                                    District-Wide
+                                <?php elseif (($u['active_assignment_scope'] ?? '') === 'COMMON_FILING'): ?>
+                                    Common Filing Section<?= !empty($u['active_table_name']) ? ' &middot; ' . e($u['active_table_name']) : '' ?>
+                                <?php elseif (!empty($u['active_court_name'])): ?>
+                                    <?= e($u['active_court_name']) ?>
+                                    <?php if (!empty($u['active_section_name'])): ?>
+                                        &rarr; <?= e($u['active_section_name']) ?>
+                                    <?php endif; ?>
+                                    <?php if (!empty($u['active_table_name'])): ?>
+                                        &rarr; <?= e($u['active_table_name']) ?>
+                                    <?php endif; ?>
+                                <?php else: ?>
+                                    <span class="form-help">No Active Assignment</span>
+                                <?php endif; ?>
+                            </td>
                             <td>
                                 <?php $badgeClass = $u['account_status'] === 'ACTIVE' ? 'badge-active' : ($u['account_status'] === 'DEACTIVATED' ? 'badge-deactivated' : 'badge-warning'); ?>
                                 <span class="badge <?= e($badgeClass) ?>"><?= e($u['account_status']) ?></span>

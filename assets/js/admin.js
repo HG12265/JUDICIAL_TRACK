@@ -151,7 +151,7 @@
                     sectionWrap.hidden = !['SECTION', 'TABLE'].includes(scopeType);
                 }
                 if (tableWrap) {
-                    tableWrap.hidden = scopeType !== 'TABLE';
+                    tableWrap.hidden = !['TABLE', 'COMMON_FILING'].includes(scopeType);
                 }
                 if (commonFilingNotice) {
                     commonFilingNotice.hidden = scopeType !== 'COMMON_FILING';
@@ -175,6 +175,10 @@
             if (tableSelect) {
                 filterSelectOptions(tableSelect, function (opt) {
                     var optSectionId = opt.getAttribute('data-section-id') || '';
+                    var optCourtId = opt.getAttribute('data-court-id') || '';
+                    if (scopeType === 'COMMON_FILING') {
+                        return optCourtId === '';
+                    }
                     if (!selectedSectionId) {
                         return false;
                     }

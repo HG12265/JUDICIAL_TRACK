@@ -82,7 +82,7 @@ final class SessionManager
         return false;
     }
 
-    public static function establishAuthenticatedSession(int $userId, bool $mustChangePassword): void
+    public static function establishAuthenticatedSession(int $userId, bool $mustChangePassword, int $assignmentId = 0): void
     {
         if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
             session_regenerate_id(true);
@@ -90,9 +90,9 @@ final class SessionManager
 
         $_SESSION['jt_user_id'] = $userId;
         $_SESSION['jt_must_change_password'] = $mustChangePassword;
+        $_SESSION['jt_assignment_id'] = $assignmentId;
         $_SESSION['jt_last_activity'] = time();
         $_SESSION['jt_csrf_token'] = bin2hex(random_bytes(32));
-        unset($_SESSION['jt_active_assignment_id']);
     }
 
     public static function regenerate(): void

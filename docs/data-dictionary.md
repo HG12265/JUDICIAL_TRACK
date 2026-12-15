@@ -63,7 +63,7 @@ Junction table mapping roles to permissions.
 - **PK:** `(role_id, permission_id)`.
 
 ### `user_assignments`
-Binds users to authorised organisational scopes (`DISTRICT`, `COURT`, `SECTION`, `TABLE`, `COMMON_FILING`). Composite FKs prevent assigning a user to a section or table from an unrelated court or mismatching `role.scope_type`. Partial unique index `uq_user_assignments_active_unique` prevents duplicate active assignments for the same user, role, and target scope.
+Binds users to authorised organisational scopes (`DISTRICT`, `COURT`, `SECTION`, `TABLE`, `COMMON_FILING`). Composite FKs prevent assigning a user to a section or table from an unrelated court or mismatching `role.scope_type`. Partial unique index `uq_user_assignments_one_active_per_user` on `(user_id) WHERE is_active = TRUE` enforces **one active role and one active organisational assignment per user**, while preserving historical inactive/revoked rows (`is_active = FALSE`).
 - **PK:** `assignment_id` (`BIGSERIAL`).
 
 ### `login_history`

@@ -200,7 +200,7 @@ final class AuthService
             ];
         }
 
-        // Verify active assignments exist
+        // Verify exactly one active assignment exists (never silently choose among multiple conflicting roles)
         $assignments = self::fetchActiveAssignments($pdo, $userId);
         if (count($assignments) === 0) {
             self::recordLoginHistory($pdo, $userId, $username, 'ACCOUNT_INACTIVE', $sourceIp, $userAgent);
@@ -223,6 +223,32 @@ final class AuthService
             ];
         }
 
+        if (count($assignments) > 1) {
+            self::recordLoginHistory($pdo, $userId, $username, 'ACCOUNT_INACTIVE', $sourceIp, $userAgent);
+            AuditService::log(
+                $pdo,
+                $userId,
+                'AUTHENTICATION',
+                'LOGIN_BLOCKED_CONFLICTING_ASSIGNMENTS',
+                'users',
+                (string) $userId,
+                null,
+                [
+                    'scope'            => 'AUTHENTICATION',
+                    'result'           => 'CONFLICTING_ASSIGNMENTS',
+                    'username'         => $username,
+                    'assignment_count' => count($assignments),
+                ],
+                $sourceIp
+            );
+            return [
+                'ok'                   => false,
+                'message'              => 'Access denied: your account has conflicting active role assignments that require administrator reconciliation.',
+                'must_change_password' => false,
+                'is_super_admin'       => false,
+            ];
+        }
+
         // Rehash password transparently if default algorithm parameters upgraded
         if (password_needs_rehash((string) $userRow['password_hash'], PASSWORD_DEFAULT)) {
             $rehashed = password_hash($password, PASSWORD_DEFAULT);
@@ -238,17 +264,14 @@ final class AuthService
              WHERE user_id = :uid'
         )->execute([':uid' => $userId]);
 
+        $singleAssignment = $assignments[0];
         $mustChange = (bool) $userRow['must_change_password'];
-        SessionManager::establishAuthenticatedSession($userId, $mustChange);
+        SessionManager::establishAuthenticatedSession($userId, $mustChange, (int) $singleAssignment['assignment_id']);
 
-        $activeAssignment = class_exists('WorkspaceContext')
-            ? WorkspaceContext::resolveActiveAssignment($assignments)
-            : $assignments[0];
-
-        $isSuperAdmin = ($activeAssignment['role_code'] ?? '') === 'SUPER_ADMIN'
-            && ($activeAssignment['assignment_scope'] ?? '') === 'DISTRICT';
+        $isSuperAdmin = ($singleAssignment['role_code'] ?? '') === 'SUPER_ADMIN'
+            && ($singleAssignment['assignment_scope'] ?? '') === 'DISTRICT';
         $scopeSummary = class_exists('WorkspaceContext')
-            ? WorkspaceContext::formatAuditScope($activeAssignment)
+            ? WorkspaceContext::formatAuditScope($singleAssignment)
             : self::summarizeScopes($assignments);
 
         self::recordLoginHistory($pdo, $userId, $username, 'SUCCESS', $sourceIp, $userAgent);
@@ -270,7 +293,7 @@ final class AuthService
             'must_change_password' => $mustChange,
             'is_super_admin'       => $isSuperAdmin,
             'redirect_url'         => class_exists('WorkspaceContext')
-                ? WorkspaceContext::dashboardUrlForAssignment($activeAssignment)
+                ? WorkspaceContext::dashboardUrlForAssignment($singleAssignment)
                 : ($isSuperAdmin ? '/admin/dashboard.php' : '/workspace.php'),
         ];
     }
@@ -305,21 +328,47 @@ final class AuthService
         }
 
         $assignments = self::fetchActiveAssignments($pdo, $userId);
-        if (count($assignments) === 0) {
+        if (count($assignments) !== 1) {
+            if (count($assignments) > 1) {
+                AuditService::log(
+                    $pdo,
+                    $userId,
+                    'AUTHENTICATION',
+                    'SESSION_TERMINATED_CONFLICTING_ASSIGNMENTS',
+                    'users',
+                    (string) $userId,
+                    null,
+                    ['scope' => 'SESSION', 'assignment_count' => count($assignments), 'result' => 'TERMINATED'],
+                    jt_client_ip()
+                );
+            }
             SessionManager::destroy();
             return null;
         }
 
-        $activeAssignment = class_exists('WorkspaceContext')
-            ? WorkspaceContext::resolveActiveAssignment($assignments)
-            : $assignments[0];
+        $activeAssignment = $assignments[0];
+
+        // Invalidate existing session immediately if the user's active assignment was replaced/reassigned
+        $sessionAssignmentId = isset($_SESSION['jt_assignment_id']) ? (int) $_SESSION['jt_assignment_id'] : 0;
+        if ($sessionAssignmentId > 0 && $sessionAssignmentId !== (int) $activeAssignment['assignment_id']) {
+            AuditService::log(
+                $pdo,
+                $userId,
+                'AUTHENTICATION',
+                'SESSION_INVALIDATED_ROLE_CHANGED',
+                'user_assignments',
+                (string) $activeAssignment['assignment_id'],
+                ['session_assignment_id' => $sessionAssignmentId],
+                ['current_assignment_id' => (int) $activeAssignment['assignment_id'], 'result' => 'INVALIDATED'],
+                jt_client_ip()
+            );
+            SessionManager::destroy();
+            return null;
+        }
 
         $activeRoleId = (int) $activeAssignment['role_id'];
         $permissions = self::fetchPermissionsForRoles($pdo, [$activeRoleId]);
-        $roleCodes = array_values(array_unique(array_map(
-            static fn(array $a): string => (string) $a['role_code'],
-            $assignments
-        )));
+        $roleCodes = [(string) $activeAssignment['role_code']];
 
         $isActiveSuperAdmin = ($activeAssignment['role_code'] ?? '') === 'SUPER_ADMIN'
             && ($activeAssignment['assignment_scope'] ?? '') === 'DISTRICT';

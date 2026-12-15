@@ -47,7 +47,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $commonFiling !== null) {
                 'user_id'    => $_POST['user_id'] ?? null,
                 'role_id'    => (int) $cfRoleId,
                 'table_id'   => $_POST['table_id'] ?? null,
-                'is_primary' => isset($_POST['is_primary']) ? '1' : '0',
             ], (int) $authUser['user_id'], jt_client_ip());
             SessionManager::setFlash('success', 'User assigned to Common Filing Section.');
             jt_redirect('/admin/common-filing/index.php');
@@ -70,7 +69,7 @@ $cfTables = $commonFiling !== null
 $cfStaff = $commonFiling !== null
     ? OrganisationService::listAssignedEmployeesForSectionOrTable($pdo, (int) $commonFiling['section_id'])
     : [];
-$allUsers = UserAdminService::listUsers($pdo, '', 'ACTIVE');
+$allUsers = UserAdminService::listUsersWithoutActiveAssignment($pdo);
 
 AdminLayout::begin('Common Filing Section', 'common_filing', $authUser, [
     ['label' => 'Organisation Management', 'href' => null],
@@ -178,9 +177,9 @@ AdminLayout::begin('Common Filing Section', 'common_filing', $authUser, [
                     <input type="hidden" name="action" value="assign_cf_staff">
 
                     <div class="form-field">
-                        <label class="form-label" for="cf_user_id">Active User Account <span class="form-required">*</span></label>
+                        <label class="form-label" for="cf_user_id">Unassigned Active User Account <span class="form-required">*</span></label>
                         <select class="form-select" id="cf_user_id" name="user_id" required>
-                            <option value="">Select User</option>
+                            <option value="">Select Unassigned User</option>
                             <?php foreach ($allUsers as $u): ?>
                                 <option value="<?= e($u['user_id']) ?>">
                                     <?= e($u['full_name']) ?> (<?= e($u['username']) ?>)
@@ -199,10 +198,6 @@ AdminLayout::begin('Common Filing Section', 'common_filing', $authUser, [
                                 <?php endif; ?>
                             <?php endforeach; ?>
                         </select>
-                    </div>
-
-                    <div class="form-field-full">
-                        <label><input type="checkbox" name="is_primary" value="1"> Mark as primary assignment</label>
                     </div>
 
                     <div class="form-field-full">

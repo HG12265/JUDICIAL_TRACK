@@ -14,7 +14,7 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string
 final class WorkspaceLayout
 {
     /**
-     * Render the shared sidebar, header, workspace switcher (if multiple assignments), and breadcrumb chrome.
+     * Render the shared sidebar, header, and breadcrumb chrome for the single active workspace.
      *
      * @param array<string, mixed> $authUser
      * @param array<string, array<int, array{key: string, label: string, href: string, icon: string}>> $navGroups
@@ -29,7 +29,6 @@ final class WorkspaceLayout
     ): void {
         $flashes = SessionManager::consumeFlashes();
         $active = $authUser['active_assignment'] ?? [];
-        $allAssignments = $authUser['assignments'] ?? [];
 
         $roleName = (string) ($active['role_name'] ?? 'Staff');
         $scope = (string) ($active['assignment_scope'] ?? '');
@@ -63,25 +62,6 @@ final class WorkspaceLayout
         </div>
 
         <nav class="sidebar-nav">
-            <?php if (count($allAssignments) > 1): ?>
-                <div class="sidebar-group sidebar-switcher-group">
-                    <div class="sidebar-group-label">Active Workspace</div>
-                    <form method="post" action="/switch-workspace.php" class="workspace-switcher-form">
-                        <?= SessionManager::csrfField() ?>
-                        <label class="sr-only" for="sidebar-workspace-select">Switch Active Assignment</label>
-                        <select class="workspace-switcher-select" id="sidebar-workspace-select" name="assignment_id">
-                            <?php foreach ($allAssignments as $cand): ?>
-                                <?php $selected = (int) $cand['assignment_id'] === (int) ($active['assignment_id'] ?? 0); ?>
-                                <option value="<?= e($cand['assignment_id']) ?>" <?= $selected ? 'selected' : '' ?>>
-                                    <?= e(WorkspaceContext::formatAssignmentLabel($cand)) ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                        <button type="submit" class="btn btn-gold btn-sm workspace-switcher-btn">Switch Workspace</button>
-                    </form>
-                </div>
-            <?php endif; ?>
-
             <?php foreach ($navGroups as $groupLabel => $items): ?>
                 <div class="sidebar-group">
                     <div class="sidebar-group-label"><?= e($groupLabel) ?></div>

@@ -1,4 +1,4 @@
-﻿-- JUDICIAL TRACK — Consolidated PostgreSQL Schema (Phase 02 + Phase 03 Reconciliation + Phase 04 Single-Assignment)
+﻿-- JUDICIAL TRACK — Consolidated PostgreSQL Schema (Phase 02 + Phase 03/04 Corrections)
 -- Generated directly from database/migrations/001..008, 010, and 011.
 -- Do not run destructively on an active operational database.
 
@@ -1059,31 +1059,33 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_user_assignments_active_unique
 -- =========================================================================
 -- Source: 011_enforce_single_active_assignment.sql
 -- =========================================================================
--- Migration 011: Enforce Strict Single Active Assignment Per User
--- Business Rule: ONE USER = ONE ROLE = ONE ACTIVE ORGANISATIONAL ASSIGNMENT.
+-- Migration 011: Enforce Strict Single Active Role and Single Active Assignment Per User
 --
--- Pre-flight Safety Guard:
---   Aborts non-destructively if any user currently holds more than one active assignment,
---   requiring explicit Super Admin reconciliation prior to enforcing the unique index.
---   Historical inactive/revoked assignments (is_active = FALSE) are preserved.
+-- Business Rule:
+--   ONE USER = ONE ROLE = ONE ACTIVE ORGANISATIONAL ASSIGNMENT.
+--   Historical inactive or revoked assignments (is_active = FALSE) are preserved for audit history.
+--
+-- Pre-condition:
+--   Any legacy user holding multiple active assignments must be explicitly reconciled by a
+--   Super Administrator before this index is created (via `php scripts/reconcile_assignments.php`
+--   or `/admin/roles/reconcile.php`). Never auto-select or delete assignment history.
 
 DO $$
 DECLARE
-    v_conflict_count INTEGER;
+    conflict_count INTEGER;
 BEGIN
-    SELECT COUNT(*) INTO v_conflict_count
+    SELECT COUNT(*) INTO conflict_count
     FROM (
         SELECT user_id
         FROM user_assignments
         WHERE is_active = TRUE
         GROUP BY user_id
         HAVING COUNT(*) > 1
-    ) conflicts;
+    ) AS conflicts;
 
-    IF v_conflict_count > 0 THEN
-        RAISE EXCEPTION
-            'Cannot apply migration 011: % user(s) currently have multiple active assignments. Reconcile conflicts explicitly via Super Admin or php scripts/reconcile_assignments.php first.',
-            v_conflict_count;
+    IF conflict_count > 0 THEN
+        RAISE EXCEPTION 'Cannot enforce single active assignment: % user(s) currently hold multiple active assignments. Reconcile conflicts explicitly first.', conflict_count
+            USING ERRCODE = '23505';
     END IF;
 END;
 $$;

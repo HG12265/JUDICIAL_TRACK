@@ -300,34 +300,58 @@ final class WorkspaceScopeService
     }
 
     /**
-     * List active user accounts eligible for court-scoped assignment (assigned to this court or unassigned, never Super Admins).
+     * List active unassigned user accounts eligible for a new court-scoped assignment.
+     * Enforces ONE USER = ONE ACTIVE ASSIGNMENT by excluding users who already hold any active role.
      *
      * @return array<int, array<string, mixed>>
      */
     public static function listCourtEligibleUsers(PDO $pdo, int $courtId): array
     {
         $stmt = $pdo->prepare(
-            "SELECT DISTINCT u.user_id, u.username, s.employee_code, s.full_name, s.designation
+            "SELECT u.user_id, u.username, s.employee_code, s.full_name, s.designation
              FROM users u
              JOIN staff s ON s.staff_id = u.staff_id
              WHERE u.account_status = 'ACTIVE'
                AND s.is_active = TRUE
+               AND :cid > 0
                AND NOT EXISTS (
-                   SELECT 1 FROM user_assignments ua_sa
-                   JOIN roles r_sa ON r_sa.role_id = ua_sa.role_id
-                   WHERE ua_sa.user_id = u.user_id AND r_sa.role_code = 'SUPER_ADMIN' AND ua_sa.is_active = TRUE
+                   SELECT 1 FROM user_assignments ua_any
+                   WHERE ua_any.user_id = u.user_id AND ua_any.is_active = TRUE
                )
+             ORDER BY s.full_name ASC, u.username ASC"
+        );
+        $stmt->execute([':cid' => $courtId]);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * List active users currently holding a single court-scoped assignment within $courtId
+     * (eligible for Change Role / Assignment within the court).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function listCourtAssignedUsers(PDO $pdo, int $courtId): array
+    {
+        $stmt = $pdo->prepare(
+            "SELECT ua.assignment_id, ua.user_id, ua.role_id, ua.assignment_scope,
+                    ua.section_id, ua.table_id,
+                    u.username, s.employee_code, s.full_name, s.designation,
+                    r.role_code, r.role_name,
+                    sec.section_name, tbl.table_name
+             FROM user_assignments ua
+             JOIN users u ON u.user_id = ua.user_id
+             JOIN staff s ON s.staff_id = u.staff_id
+             JOIN roles r ON r.role_id = ua.role_id
+             LEFT JOIN sections sec ON sec.section_id = ua.section_id
+             LEFT JOIN section_tables tbl ON tbl.table_id = ua.table_id
+             WHERE ua.court_id = :cid
+               AND ua.is_active = TRUE
+               AND r.role_code IN ('COURT_ADMIN', 'SECTION_STAFF', 'TABLE_STAFF')
                AND (
-                   EXISTS (
-                       SELECT 1 FROM user_assignments ua_c
-                       WHERE ua_c.user_id = u.user_id AND ua_c.court_id = :cid AND ua_c.is_active = TRUE
-                   )
-                   OR NOT EXISTS (
-                       SELECT 1 FROM user_assignments ua_any
-                       WHERE ua_any.user_id = u.user_id AND ua_any.is_active = TRUE
-                   )
-               )
-             ORDER BY s.full_name ASC"
+                   SELECT COUNT(*) FROM user_assignments ua2
+                   WHERE ua2.user_id = ua.user_id AND ua2.is_active = TRUE
+               ) = 1
+             ORDER BY s.full_name ASC, u.username ASC"
         );
         $stmt->execute([':cid' => $courtId]);
         return $stmt->fetchAll();
@@ -398,10 +422,50 @@ final class WorkspaceScopeService
             'court_id'   => $courtId,
             'section_id' => $input['section_id'] ?? null,
             'table_id'   => $input['table_id'] ?? null,
-            'is_primary' => $input['is_primary'] ?? '0',
+            'is_primary' => '1',
         ];
 
         return UserAdminService::assignRole($pdo, $scopedInput, $actorUserId, $ip);
+    }
+
+    /**
+     * Atomically replace an employee's active court-scoped assignment within $courtId.
+     */
+    public static function courtAdminReplaceAssignment(PDO $pdo, int $courtId, int $userId, array $input, int $actorUserId, ?string $ip): int
+    {
+        $currentStmt = $pdo->prepare(
+            "SELECT ua.assignment_id, ua.court_id, r.role_code
+             FROM user_assignments ua
+             JOIN roles r ON r.role_id = ua.role_id
+             WHERE ua.user_id = :uid AND ua.is_active = TRUE"
+        );
+        $currentStmt->execute([':uid' => $userId]);
+        $currentRows = $currentStmt->fetchAll();
+
+        if (count($currentRows) !== 1 || (int) ($currentRows[0]['court_id'] ?? 0) !== $courtId) {
+            throw new RuntimeException('Selected user does not hold a single active assignment within your assigned court.');
+        }
+        if (!in_array($currentRows[0]['role_code'], ['COURT_ADMIN', 'SECTION_STAFF', 'TABLE_STAFF'], true)) {
+            throw new RuntimeException('You cannot modify a non-court-scoped administrative assignment.');
+        }
+
+        $roleId = Validator::validatePositiveInt($input['role_id'] ?? null, 'New Role');
+        $roleStmt = $pdo->prepare('SELECT role_id, role_code FROM roles WHERE role_id = :rid AND is_active = TRUE LIMIT 1');
+        $roleStmt->execute([':rid' => $roleId]);
+        $role = $roleStmt->fetch();
+
+        if ($role === false || !in_array($role['role_code'], ['COURT_ADMIN', 'SECTION_STAFF', 'TABLE_STAFF'], true)) {
+            throw new RuntimeException('Selected role cannot be assigned at the court level.');
+        }
+
+        $scopedInput = [
+            'role_id'    => $roleId,
+            'court_id'   => $courtId,
+            'section_id' => $input['section_id'] ?? null,
+            'table_id'   => $input['table_id'] ?? null,
+        ];
+
+        return UserAdminService::replaceUserAssignment($pdo, $userId, $scopedInput, $actorUserId, $ip);
     }
 
     /**

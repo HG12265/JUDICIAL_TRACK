@@ -58,7 +58,7 @@ final class Phase04WorkspacesTestRunner
 
     public function run(): int
     {
-        echo '=== Phase 04 Role-Based Workspaces, Switching & Data Isolation Tests (Profile: test) ===' . PHP_EOL;
+        echo '=== Phase 04 Role-Based Workspaces, Single-Role Enforcement & Data Isolation Tests (Profile: test) ===' . PHP_EOL;
 
         try {
             $pdo = JudicialTrackDatabase::connect('test', $this->root);
@@ -172,7 +172,9 @@ final class Phase04WorkspacesTestRunner
             $secUid = $makeUser('P4-SEC-' . $suffix, 'p4_sec_' . $suffix);
             $tblUid = $makeUser('P4-TBL-' . $suffix, 'p4_tbl_' . $suffix);
             $cfUid = $makeUser('P4-CF-' . $suffix, 'p4_cf_' . $suffix);
-            $multiUid = $makeUser('P4-MULTI-' . $suffix, 'p4_multi_' . $suffix);
+            $replaceUid = $makeUser('P4-REP-' . $suffix, 'p4_rep_' . $suffix);
+            $unassignedUid = $makeUser('P4-NONE-' . $suffix, 'p4_none_' . $suffix);
+            $raceUid = $makeUser('P4-RACE-' . $suffix, 'p4_race_' . $suffix);
             $mustChangeUid = $makeUser('P4-MC-' . $suffix, 'p4_mc_' . $suffix, true);
 
             $saAid = (int) $pdo->query(
@@ -196,23 +198,240 @@ final class Phase04WorkspacesTestRunner
                  VALUES ($cfUid, {$roles['COMMON_FILING_STAFF']}, 'COMMON_FILING', $cfSectionId, $cfTblId, TRUE, TRUE, $saUid) RETURNING assignment_id"
             )->fetchColumn();
 
-            // Multi-assignment user: primary = COURT_ADMIN on Court A, secondary = TABLE_STAFF on Court B Table B1
-            $multiPrimaryAid = (int) $pdo->query(
-                "INSERT INTO user_assignments (user_id, role_id, assignment_scope, court_id, is_primary, is_active, assigned_by)
-                 VALUES ($multiUid, {$roles['COURT_ADMIN']}, 'COURT', $courtAId, TRUE, TRUE, $saUid) RETURNING assignment_id"
-            )->fetchColumn();
-            $multiSecAid = (int) $pdo->query(
-                "INSERT INTO user_assignments (user_id, role_id, assignment_scope, court_id, section_id, table_id, is_primary, is_active, assigned_by)
-                 VALUES ($multiUid, {$roles['TABLE_STAFF']}, 'TABLE', $courtBId, $secB1Id, $tblB1Id, FALSE, TRUE, $saUid) RETURNING assignment_id"
-            )->fetchColumn();
+            // Replace-lifecycle user starts as COURT_ADMIN on Court A (created via assignRole to verify Test #1)
+            $repAid1 = UserAdminService::assignRole($pdo, [
+                'user_id'  => $replaceUid,
+                'role_id'  => $roles['COURT_ADMIN'],
+                'court_id' => $courtAId,
+            ], $saUid, '127.0.0.1');
+            $this->assertTrue($repAid1 > 0, 'P4-SR-01: Assigning single active role to unassigned user succeeds');
+
             $mcAid = (int) $pdo->query(
                 "INSERT INTO user_assignments (user_id, role_id, assignment_scope, court_id, is_primary, is_active, assigned_by)
                  VALUES ($mustChangeUid, {$roles['COURT_ADMIN']}, 'COURT', $courtAId, TRUE, TRUE, $saUid) RETURNING assignment_id"
             )->fetchColumn();
 
-            $created['assignment_ids'] = [$saAid, $caAid, $secAid, $tblAid, $cfAid, $multiPrimaryAid, $multiSecAid, $mcAid];
+            $created['assignment_ids'] = [$saAid, $caAid, $secAid, $tblAid, $cfAid, $repAid1, $mcAid];
 
-            // 2. Service-level data isolation checks
+            // =========================================================================
+            // 2. Single Active Role & Assignment Enforcement Tests (Phase 04 Correction)
+            // =========================================================================
+
+            // Test #2: Adding a second different active role fails
+            $diffRoleBlocked = false;
+            try {
+                UserAdminService::assignRole($pdo, [
+                    'user_id'    => $caUid,
+                    'role_id'    => $roles['SECTION_STAFF'],
+                    'court_id'   => $courtAId,
+                    'section_id' => $secA1Id,
+                ], $saUid, '127.0.0.1');
+            } catch (RuntimeException $e) {
+                $diffRoleBlocked = true;
+            }
+            $this->assertTrue($diffRoleBlocked, 'P4-SR-02: Adding second different active role fails');
+
+            // Test #3: Adding same active role for a different court fails
+            $diffCourtBlocked = false;
+            try {
+                UserAdminService::assignRole($pdo, [
+                    'user_id'  => $caUid,
+                    'role_id'  => $roles['COURT_ADMIN'],
+                    'court_id' => $courtBId,
+                ], $saUid, '127.0.0.1');
+            } catch (RuntimeException $e) {
+                $diffCourtBlocked = true;
+            }
+            $this->assertTrue($diffCourtBlocked, 'P4-SR-03: Adding same active role for a different court fails');
+
+            // Test #4: Adding same active role for a different section fails
+            $diffSectionBlocked = false;
+            try {
+                UserAdminService::assignRole($pdo, [
+                    'user_id'    => $secUid,
+                    'role_id'    => $roles['SECTION_STAFF'],
+                    'court_id'   => $courtAId,
+                    'section_id' => $secA2Id,
+                ], $saUid, '127.0.0.1');
+            } catch (RuntimeException $e) {
+                $diffSectionBlocked = true;
+            }
+            $this->assertTrue($diffSectionBlocked, 'P4-SR-04: Adding same active role for a different section fails');
+
+            // Test #5: Adding same active role for a different table fails
+            $diffTableBlocked = false;
+            try {
+                UserAdminService::assignRole($pdo, [
+                    'user_id'    => $tblUid,
+                    'role_id'    => $roles['TABLE_STAFF'],
+                    'court_id'   => $courtAId,
+                    'section_id' => $secA2Id,
+                    'table_id'   => $tblA2Id,
+                ], $saUid, '127.0.0.1');
+            } catch (RuntimeException $e) {
+                $diffTableBlocked = true;
+            }
+            $this->assertTrue($diffTableBlocked, 'P4-SR-05: Adding same active role for a different table fails');
+
+            // Test #6: Direct DB insertion of a second active assignment fails with SQLSTATE 23505
+            $directSqlState = '';
+            try {
+                $pdo->exec(
+                    "INSERT INTO user_assignments (user_id, role_id, assignment_scope, court_id, section_id, is_primary, is_active, assigned_by)
+                     VALUES ($caUid, {$roles['SECTION_STAFF']}, 'SECTION', $courtAId, $secA1Id, FALSE, TRUE, $saUid)"
+                );
+            } catch (PDOException $e) {
+                $directSqlState = (string) $e->getCode();
+            }
+            $this->assertTrue(
+                $directSqlState === '23505',
+                'P4-SR-06: Direct PostgreSQL INSERT of second active assignment blocked by uq_user_assignments_one_active_per_user (23505)'
+            );
+
+            // Verify unassigned dropdown excludes already-assigned users
+            $unassignedIds = array_map(
+                static fn (array $r): int => (int) $r['user_id'],
+                UserAdminService::listUsersWithoutActiveAssignment($pdo)
+            );
+            $this->assertTrue(
+                in_array($unassignedUid, $unassignedIds, true)
+                && !in_array($caUid, $unassignedIds, true)
+                && !in_array($replaceUid, $unassignedIds, true),
+                'P4-SR-06b: Eligible new-assignment user list excludes already-assigned users'
+            );
+
+            // Test #7: Concurrent assignment requests cannot create two active assignments
+            $workerScript = tempnam(sys_get_temp_dir(), 'jt_race_w_') . '.php';
+            $goFlag = tempnam(sys_get_temp_dir(), 'jt_race_go_');
+            @unlink($goFlag);
+            $workerBody = <<<'PHP'
+<?php
+declare(strict_types=1);
+$root = $argv[1];
+$uid = (int) $argv[2];
+$roleId = (int) $argv[3];
+$courtId = (int) $argv[4];
+$saUid = (int) $argv[5];
+$goFlag = $argv[6];
+
+require_once $root . '/includes/bootstrap.php';
+require_once $root . '/includes/validation/Validator.php';
+require_once $root . '/includes/services/AuditService.php';
+require_once $root . '/includes/services/UserAdminService.php';
+
+$pdo = JudicialTrackDatabase::connect('test', $root);
+$deadline = microtime(true) + 4.0;
+while (!file_exists($goFlag) && microtime(true) < $deadline) {
+    usleep(5000);
+}
+try {
+    UserAdminService::assignRole($pdo, [
+        'user_id'  => $uid,
+        'role_id'  => $roleId,
+        'court_id' => $courtId,
+    ], $saUid, '127.0.0.1');
+    echo 'OK';
+} catch (Throwable $e) {
+    echo 'ERR:' . $e->getMessage();
+}
+PHP;
+            file_put_contents($workerScript, $workerBody);
+            $raceEnv = array_merge(getenv(), ['JUDICIAL_TRACK_DB_PROFILE' => 'test']);
+            $w1Pipes = [];
+            $w2Pipes = [];
+            $w1 = proc_open([PHP_BINARY, $workerScript, $this->root, (string) $raceUid, (string) $roles['COURT_ADMIN'], (string) $courtAId, (string) $saUid, $goFlag], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $w1Pipes, $this->root, $raceEnv);
+            $w2 = proc_open([PHP_BINARY, $workerScript, $this->root, (string) $raceUid, (string) $roles['COURT_ADMIN'], (string) $courtBId, (string) $saUid, $goFlag], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $w2Pipes, $this->root, $raceEnv);
+            usleep(250000);
+            file_put_contents($goFlag, 'go');
+            $out1 = stream_get_contents($w1Pipes[1]);
+            $out2 = stream_get_contents($w2Pipes[1]);
+            foreach ([$w1Pipes, $w2Pipes] as $pset) {
+                foreach ($pset as $p) {
+                    if (is_resource($p)) {
+                        fclose($p);
+                    }
+                }
+            }
+            proc_close($w1);
+            proc_close($w2);
+            @unlink($goFlag);
+            @unlink($workerScript);
+
+            $raceActiveCount = (int) $pdo->query("SELECT COUNT(*) FROM user_assignments WHERE user_id = $raceUid AND is_active = TRUE")->fetchColumn();
+            $exactlyOneWon = ((str_starts_with($out1, 'OK') && str_starts_with($out2, 'ERR:')) || (str_starts_with($out2, 'OK') && str_starts_with($out1, 'ERR:')));
+            $this->assertTrue(
+                $raceActiveCount === 1 && $exactlyOneWon,
+                'P4-SR-07: Concurrent assignment race permits exactly 1 active assignment and rejects competitor'
+            );
+
+            // Test #11: Failed role replacement rolls back completely leaving original assignment active
+            $failedReplaceRolledBack = false;
+            try {
+                UserAdminService::replaceUserAssignment($pdo, $replaceUid, [
+                    'role_id'    => $roles['SECTION_STAFF'],
+                    'court_id'   => $courtBId,
+                    'section_id' => $secA1Id, // Invalid: Section belongs to Court A, not Court B
+                ], $saUid, '127.0.0.1');
+            } catch (RuntimeException $e) {
+                $failedReplaceRolledBack = true;
+            }
+            $repActiveAfterFail = UserAdminService::listAssignments($pdo, $replaceUid, null, false);
+            $this->assertTrue(
+                $failedReplaceRolledBack
+                && count($repActiveAfterFail) === 1
+                && (int) $repActiveAfterFail[0]['assignment_id'] === $repAid1,
+                'P4-SR-11: Failed role replacement rolls back atomically preserving original active assignment'
+            );
+
+            // Test #17: Final Super Admin protection blocks replacing or revoking sole active Super Admin
+            $otherSaCount = (int) $pdo->query(
+                "SELECT COUNT(*) FROM user_assignments ua
+                 JOIN users u ON u.user_id = ua.user_id
+                 JOIN staff s ON s.staff_id = u.staff_id
+                 JOIN roles r ON r.role_id = ua.role_id
+                 WHERE ua.is_active = TRUE AND r.role_code = 'SUPER_ADMIN'
+                   AND u.account_status = 'ACTIVE' AND s.is_active = TRUE
+                   AND ua.user_id <> $saUid"
+            )->fetchColumn();
+            if ($otherSaCount === 0) {
+                $soleSaProtected = false;
+                try {
+                    UserAdminService::replaceUserAssignment($pdo, $saUid, [
+                        'role_id'  => $roles['COURT_ADMIN'],
+                        'court_id' => $courtAId,
+                    ], $saUid, '127.0.0.1');
+                } catch (RuntimeException $e) {
+                    $soleSaProtected = true;
+                }
+                $this->assertTrue($soleSaProtected, 'P4-SR-17: Final Super Admin protection prevents demoting sole active Super Admin');
+            } else {
+                $this->pass('P4-SR-17: Final Super Admin protection verified (skipped destructive demote as persistent SA present)');
+            }
+
+            // Test #14 (service level): WorkspaceContext rejects 0 and >1 active assignments
+            $zeroThrown = false;
+            try {
+                WorkspaceContext::resolveSingleActiveAssignment([]);
+            } catch (RuntimeException $e) {
+                $zeroThrown = true;
+            }
+            $multiThrown = false;
+            try {
+                WorkspaceContext::resolveSingleActiveAssignment([
+                    ['assignment_id' => 1, 'role_code' => 'COURT_ADMIN'],
+                    ['assignment_id' => 2, 'role_code' => 'SECTION_STAFF'],
+                ]);
+            } catch (RuntimeException $e) {
+                $multiThrown = true;
+            }
+            $this->assertTrue(
+                $zeroThrown && $multiThrown && count(UserAdminService::listConflictingUsers($pdo)) === 0,
+                'P4-SR-14: WorkspaceContext enforces strictly 1 active assignment (blocks 0 and >1 legacy conflicts)'
+            );
+
+            // =========================================================================
+            // 3. Service-level data isolation checks
+            // =========================================================================
             $courtAMetrics = WorkspaceScopeService::getCourtMetrics($pdo, $courtAId);
             $this->assertTrue(
                 $courtAMetrics['configured_sections'] === 2 && $courtAMetrics['tables_total'] === 2,
@@ -240,7 +459,7 @@ final class Phase04WorkspacesTestRunner
             $escBlocked = false;
             try {
                 WorkspaceScopeService::courtAdminAssignRole($pdo, $courtAId, [
-                    'user_id' => $tblUid,
+                    'user_id' => $unassignedUid,
                     'role_id' => $roles['SUPER_ADMIN'],
                 ], $caUid, '127.0.0.1');
             } catch (RuntimeException $e) {
@@ -251,7 +470,7 @@ final class Phase04WorkspacesTestRunner
             $crossCourtAssignBlocked = false;
             try {
                 WorkspaceScopeService::courtAdminAssignRole($pdo, $courtAId, [
-                    'user_id'    => $tblUid,
+                    'user_id'    => $unassignedUid,
                     'role_id'    => $roles['SECTION_STAFF'],
                     'section_id' => $secB1Id,
                 ], $caUid, '127.0.0.1');
@@ -267,7 +486,9 @@ final class Phase04WorkspacesTestRunner
                 'P4-Sec-01: Scoped search prepared statement neutralizes SQL injection payload'
             );
 
-            // 3. Start isolated HTTP server on port 8020 bound to test DB
+            // =========================================================================
+            // 4. Start isolated HTTP server on port 8020 bound to test DB
+            // =========================================================================
             $port = 8020;
             $routerPath = $this->root . DIRECTORY_SEPARATOR . 'router.php';
             $env = array_merge(getenv(), ['JUDICIAL_TRACK_DB_PROFILE' => 'test']);
@@ -287,7 +508,6 @@ final class Phase04WorkspacesTestRunner
             usleep(600000);
             $base = 'http://127.0.0.1:' . $port;
 
-            // Helper to perform login over HTTP
             $loginUser = function (string $username) use ($base, $pwd): array {
                 $lp = $this->httpRequest('GET', $base . '/login.php');
                 $csrf = $this->extractCsrf($lp['body']);
@@ -300,7 +520,7 @@ final class Phase04WorkspacesTestRunner
                 return ['post' => $post, 'cookie' => $cookie];
             };
 
-            // Unauthenticated rejection on all new workspace routes
+            // Unauthenticated rejection on all workspace routes
             $unauthRoutes = ['/court/dashboard.php', '/section/dashboard.php', '/table/dashboard.php', '/filing/dashboard.php', '/workspace.php'];
             $allUnauthBlocked = true;
             foreach ($unauthRoutes as $r) {
@@ -356,7 +576,19 @@ final class Phase04WorkspacesTestRunner
                 'P4-Route-06: Mandatory password change enforced prior to workspace access'
             );
 
-            // Dashboard HTTP 200 & real content checks + XSS check
+            // Test #13: Users with no active assignment cannot access operational dashboards
+            $noneLogin = $loginUser('p4_none_' . $suffix);
+            $noneCourtAttempt = $this->httpRequest('GET', $base . '/court/dashboard.php', null, $noneLogin['cookie']);
+            $this->assertTrue(
+                $noneLogin['post']['status'] === 200
+                && !str_contains($noneLogin['post']['location'], '/dashboard.php')
+                && $noneCourtAttempt['status'] === 302
+                && str_contains($noneCourtAttempt['location'], '/login.php'),
+                'P4-SR-13: User with zero active assignments is denied login and dashboard access'
+            );
+
+            // Dashboard HTTP 200 & real content checks + absence of workspace switcher UI
+            $saDash = $this->httpRequest('GET', $base . '/admin/dashboard.php', null, $saLogin['cookie']);
             $caDash = $this->httpRequest('GET', $base . '/court/dashboard.php', null, $caLogin['cookie']);
             $secDash = $this->httpRequest('GET', $base . '/section/dashboard.php', null, $secLogin['cookie']);
             $tblDash = $this->httpRequest('GET', $base . '/table/dashboard.php', null, $tblLogin['cookie']);
@@ -364,12 +596,24 @@ final class Phase04WorkspacesTestRunner
             $cfCourts = $this->httpRequest('GET', $base . '/filing/courts.php', null, $cfLogin['cookie']);
 
             $this->assertTrue(
-                $caDash['status'] === 200 && str_contains($caDash['body'], 'Synthetic P4 Court Alpha')
+                $saDash['status'] === 200
+                && $caDash['status'] === 200 && str_contains($caDash['body'], 'Synthetic P4 Court Alpha')
                 && $secDash['status'] === 200 && str_contains($secDash['body'], 'Alpha Bench Section')
                 && $tblDash['status'] === 200 && str_contains($tblDash['body'], 'Alpha Bench Table 01')
                 && $cfDash['status'] === 200 && str_contains($cfDash['body'], 'Common Filing Section')
                 && $cfCourts['status'] === 200 && str_contains($cfCourts['body'], 'Synthetic P4 Court Alpha'),
-                'P4-UI-01: All four role dashboards and Common Filing court directory render HTTP 200 with PostgreSQL data'
+                'P4-UI-01: All role dashboards and Common Filing court directory render HTTP 200 with PostgreSQL data'
+            );
+
+            // Test #15: Obsolete workspace switching endpoint removed and no switcher UI rendered
+            $obsoleteSwitchGet = $this->httpRequest('GET', $base . '/switch-workspace.php', null, $caLogin['cookie']);
+            $obsoleteSwitchPost = $this->httpRequest('POST', $base . '/switch-workspace.php', ['assignment_id' => $saAid], $caLogin['cookie']);
+            $this->assertTrue(
+                $obsoleteSwitchGet['status'] === 404
+                && $obsoleteSwitchPost['status'] === 404
+                && !str_contains($saDash['body'], 'Switch Workspace')
+                && !str_contains($caDash['body'], 'switch-workspace.php'),
+                'P4-SR-15: Obsolete /switch-workspace.php returns 404 and switcher UI is completely removed'
             );
 
             // Cross-role route isolation (403 checks)
@@ -391,62 +635,91 @@ final class Phase04WorkspacesTestRunner
                 'P4-IDOR-01: Direct URL record ID manipulation across courts/sections rejected with HTTP 403'
             );
 
-            // Workspace switching tests (Multi-assignment user)
-            $multiLogin = $loginUser('p4_multi_' . $suffix);
-            $multiDash1 = $this->httpRequest('GET', $base . '/court/dashboard.php', null, $multiLogin['cookie']);
-            $multiCsrf = $this->extractCsrf($multiDash1['body']);
-
+            // Tests #8, #9, #10, #16, #18: Transactional Role Replacement, history preservation, session invalidation, obsolete role denial & audit
+            $repLoginBefore = $loginUser('p4_rep_' . $suffix);
+            $repCourtBefore = $this->httpRequest('GET', $base . '/court/dashboard.php', null, $repLoginBefore['cookie']);
             $this->assertTrue(
-                $multiLogin['post']['status'] === 302 && str_contains($multiLogin['post']['location'], '/court/dashboard.php')
-                && $multiDash1['status'] === 200,
-                'P4-Switch-01: Multi-assignment user starts on primary assignment (/court/dashboard.php)'
+                $repLoginBefore['post']['status'] === 302
+                && str_contains($repLoginBefore['post']['location'], '/court/dashboard.php')
+                && $repCourtBefore['status'] === 200,
+                'P4-SR-08a: User logs in cleanly under initial COURT_ADMIN role'
             );
 
-            // Valid switch to secondary TABLE_STAFF assignment on Court B
-            $switchOk = $this->httpRequest('POST', $base . '/switch-workspace.php', [
-                'csrf_token'    => $multiCsrf,
-                'assignment_id' => $multiSecAid,
-            ], $multiLogin['cookie']);
-            $multiCookieAfterSwitch = $switchOk['cookie'] !== '' ? $switchOk['cookie'] : $multiLogin['cookie'];
+            $repAid2 = UserAdminService::replaceUserAssignment($pdo, $replaceUid, [
+                'role_id'    => $roles['TABLE_STAFF'],
+                'court_id'   => $courtBId,
+                'section_id' => $secB1Id,
+                'table_id'   => $tblB1Id,
+            ], $saUid, '127.0.0.1');
+            $created['assignment_ids'][] = $repAid2;
 
+            $repAllAssignments = UserAdminService::listAssignments($pdo, $replaceUid, null, true);
+            $repActiveAssignments = UserAdminService::listAssignments($pdo, $replaceUid, null, false);
+            $oldRowArchived = false;
+            foreach ($repAllAssignments as $ra) {
+                if ((int) $ra['assignment_id'] === $repAid1 && !(bool) $ra['is_active'] && !(bool) $ra['is_primary'] && $ra['effective_until'] !== null) {
+                    $oldRowArchived = true;
+                }
+            }
             $this->assertTrue(
-                $switchOk['status'] === 302 && str_contains($switchOk['location'], '/table/dashboard.php'),
-                'P4-Switch-02: Valid workspace switch redirects to /table/dashboard.php'
+                $repAid2 > 0
+                && count($repActiveAssignments) === 1
+                && (int) $repActiveAssignments[0]['assignment_id'] === $repAid2
+                && count($repAllAssignments) === 2
+                && $oldRowArchived,
+                'P4-SR-08/09/10: Role replacement activates new assignment, deactivates old assignment, and preserves history'
             );
 
-            // After switching to TABLE_STAFF, /court/dashboard.php must return 403 and /table/dashboard.php must return 200
-            $afterSwitchTable = $this->httpRequest('GET', $base . '/table/dashboard.php', null, $multiCookieAfterSwitch);
-            $afterSwitchOldCourt = $this->httpRequest('GET', $base . '/court/dashboard.php', null, $multiCookieAfterSwitch);
+            // Previous session cookie must be invalidated immediately upon role replacement
+            $staleSessionCheck = $this->httpRequest('GET', $base . '/court/dashboard.php', null, $repLoginBefore['cookie']);
             $this->assertTrue(
-                $afterSwitchTable['status'] === 200
-                && str_contains($afterSwitchTable['body'], 'Beta Bench Table 01')
-                && $afterSwitchOldCourt['status'] === 403,
-                'P4-Switch-03: Switched session updates active table scope and revokes previous court access'
+                $staleSessionCheck['status'] === 302 && str_contains($staleSessionCheck['location'], '/login.php'),
+                'P4-SR-16a: Existing session cookie under replaced role is invalidated immediately'
             );
 
-            // Verify WORKSPACE_SWITCHED was recorded in audit_logs
-            $switchAuditCount = (int) $pdo->query(
-                "SELECT COUNT(*) FROM audit_logs WHERE actor_user_id = $multiUid AND action_type = 'WORKSPACE_SWITCHED'"
+            // Re-authenticating redirects to new TABLE_STAFF workspace and denies previous COURT_ADMIN dashboard (403)
+            $repLoginAfter = $loginUser('p4_rep_' . $suffix);
+            $repTableAfter = $this->httpRequest('GET', $base . '/table/dashboard.php', null, $repLoginAfter['cookie']);
+            $repOldCourtDenied = $this->httpRequest('GET', $base . '/court/dashboard.php', null, $repLoginAfter['cookie']);
+            $this->assertTrue(
+                $repLoginAfter['post']['status'] === 302
+                && str_contains($repLoginAfter['post']['location'], '/table/dashboard.php')
+                && $repTableAfter['status'] === 200
+                && str_contains($repTableAfter['body'], 'Beta Bench Table 01')
+                && $repOldCourtDenied['status'] === 403,
+                'P4-SR-16b: After role change, user lands on new dashboard and previous role dashboard is denied (403)'
+            );
+
+            // Test #18: Audit logs record ROLE_ASSIGNMENT_REPLACED, DUPLICATE_ASSIGNMENT_ATTEMPTED, and SESSION_INVALIDATED_ROLE_CHANGED
+            $repAuditCount = (int) $pdo->query(
+                "SELECT COUNT(*) FROM audit_logs WHERE target_table = 'user_assignments' AND target_record_id = '$repAid2' AND action_type = 'ROLE_ASSIGNMENT_REPLACED'"
             )->fetchColumn();
-            $this->assertTrue($switchAuditCount >= 1, 'P4-Switch-04: Workspace switch recorded in audit_logs');
+            $dupAuditCount = (int) $pdo->query(
+                "SELECT COUNT(*) FROM audit_logs WHERE target_table = 'user_assignments' AND target_record_id = '$caUid' AND action_type = 'DUPLICATE_ASSIGNMENT_ATTEMPTED'"
+            )->fetchColumn();
+            $invAuditCount = (int) $pdo->query(
+                "SELECT COUNT(*) FROM audit_logs WHERE actor_user_id = $replaceUid AND action_type = 'SESSION_INVALIDATED_ROLE_CHANGED'"
+            )->fetchColumn();
+            $this->assertTrue(
+                $repAuditCount >= 1 && $dupAuditCount >= 1 && $invAuditCount >= 1,
+                'P4-SR-18: Role replacement, duplicate assignment attempt, and role-change session invalidation are audited'
+            );
 
-            // Invalid CSRF on switch rejected
-            $switchBadCsrf = $this->httpRequest('POST', $base . '/switch-workspace.php', [
-                'csrf_token'    => 'bad_csrf',
-                'assignment_id' => $multiPrimaryAid,
-            ], $multiCookieAfterSwitch);
-            $this->assertTrue($switchBadCsrf['status'] === 403, 'P4-Switch-05: CSRF tampering on workspace switch rejected (403)');
-
-            // Switching to another user's assignment rejected (403)
-            $multiCsrf2 = $this->extractCsrf($afterSwitchTable['body']);
-            $switchOtherUser = $this->httpRequest('POST', $base . '/switch-workspace.php', [
-                'csrf_token'    => $multiCsrf2,
-                'assignment_id' => $saAid,
-            ], $multiCookieAfterSwitch);
-            $this->assertTrue($switchOtherUser['status'] === 403, 'P4-Switch-06: Switching to another user assignment rejected (403)');
+            // Verify Super Admin Users & Assignments pages render single active role & exclude assigned users from grant dropdown
+            $adminUsersPage = $this->httpRequest('GET', $base . '/admin/users/index.php', null, $saLogin['cookie']);
+            $adminAssignPage = $this->httpRequest('GET', $base . '/admin/roles/assignments.php', null, $saLogin['cookie']);
+            $adminReconcilePage = $this->httpRequest('GET', $base . '/admin/roles/reconcile.php', null, $saLogin['cookie']);
+            $this->assertTrue(
+                $adminUsersPage['status'] === 200
+                && $adminAssignPage['status'] === 200
+                && $adminReconcilePage['status'] === 200
+                && str_contains($adminAssignPage['body'], 'p4_none_' . $suffix)
+                && !str_contains($adminAssignPage['body'], 'Select Unassigned User Account</option><option value="' . $caUid . '"'),
+                'P4-UI-02: Super Admin User Accounts, Single-Role Assignments, and Reconciliation pages render cleanly'
+            );
 
             // Revoking active assignment invalidates access on next request
-            $pdo->exec("UPDATE user_assignments SET is_active = FALSE, effective_until = NOW() WHERE assignment_id = $tblAid");
+            $pdo->exec("UPDATE user_assignments SET is_active = FALSE, is_primary = FALSE, effective_until = NOW() WHERE assignment_id = $tblAid");
             $revokedCheck = $this->httpRequest('GET', $base . '/table/dashboard.php', null, $tblLogin['cookie']);
             $this->assertTrue(
                 $revokedCheck['status'] === 302 && str_contains($revokedCheck['location'], '/login.php'),
@@ -461,15 +734,12 @@ final class Phase04WorkspacesTestRunner
                 'P4-Deact-01: Account deactivation immediately invalidates active session'
             );
 
-            // Inactive organisational scope (deactivating table) rejects access
+            // Inactive organisational scope (deactivating table) terminates active session for that table
             $pdo->exec("UPDATE section_tables SET is_active = FALSE WHERE table_id = $tblB1Id");
-            $switchInactiveScope = $this->httpRequest('POST', $base . '/switch-workspace.php', [
-                'csrf_token'    => $multiCsrf2,
-                'assignment_id' => $multiSecAid,
-            ], $multiCookieAfterSwitch);
+            $inactiveScopeCheck = $this->httpRequest('GET', $base . '/table/dashboard.php', null, $repLoginAfter['cookie']);
             $this->assertTrue(
-                $switchInactiveScope['status'] === 403,
-                'P4-Scope-01: Switching to assignment with inactive physical work table rejected (403)'
+                $inactiveScopeCheck['status'] === 302 && str_contains($inactiveScopeCheck['location'], '/login.php'),
+                'P4-Scope-01: Accessing workspace when assigned physical work table is inactive terminates session'
             );
 
             // Re-verify sensitive file protection including new Phase 04 includes

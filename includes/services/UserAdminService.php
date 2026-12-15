@@ -281,23 +281,36 @@ final class UserAdminService
             "SELECT u.user_id, u.staff_id, u.username, u.account_status, u.must_change_password,
                     u.failed_login_attempts, u.last_login_at, u.created_at,
                     s.employee_code, s.full_name, s.designation, s.is_active AS staff_is_active,
-                    COALESCE(
-                        STRING_AGG(
-                            DISTINCT (r.role_name || CASE
-                                WHEN ua.assignment_scope = 'DISTRICT' THEN ' [District]'
-                                WHEN ua.assignment_scope = 'COMMON_FILING' THEN ' [Common Filing]'
-                                WHEN c.court_code IS NOT NULL THEN ' [' || c.court_code || ']'
-                                ELSE ''
-                            END),
-                            ', '
-                        ) FILTER (WHERE ua.is_active = TRUE),
-                        'No Active Assignment'
-                    ) AS active_roles_summary
+                    COUNT(ua.assignment_id) FILTER (WHERE ua.is_active = TRUE) AS active_assignment_count,
+                    MAX(ua.assignment_id) FILTER (WHERE ua.is_active = TRUE) AS active_assignment_id,
+                    MAX(r.role_code) FILTER (WHERE ua.is_active = TRUE) AS active_role_code,
+                    MAX(r.role_name) FILTER (WHERE ua.is_active = TRUE) AS active_role_name,
+                    MAX(ua.assignment_scope) FILTER (WHERE ua.is_active = TRUE) AS active_assignment_scope,
+                    MAX(c.court_code) FILTER (WHERE ua.is_active = TRUE) AS active_court_code,
+                    MAX(c.court_name) FILTER (WHERE ua.is_active = TRUE) AS active_court_name,
+                    MAX(sec.section_code) FILTER (WHERE ua.is_active = TRUE) AS active_section_code,
+                    MAX(sec.section_name) FILTER (WHERE ua.is_active = TRUE) AS active_section_name,
+                    MAX(tbl.table_code) FILTER (WHERE ua.is_active = TRUE) AS active_table_code,
+                    MAX(tbl.table_name) FILTER (WHERE ua.is_active = TRUE) AS active_table_name,
+                    CASE
+                        WHEN COUNT(ua.assignment_id) FILTER (WHERE ua.is_active = TRUE) = 0 THEN 'No Active Assignment'
+                        WHEN COUNT(ua.assignment_id) FILTER (WHERE ua.is_active = TRUE) > 1 THEN 'CONFLICT: Multiple Active Assignments'
+                        ELSE MAX(r.role_name || CASE
+                            WHEN ua.assignment_scope = 'DISTRICT' THEN ' [District]'
+                            WHEN ua.assignment_scope = 'COMMON_FILING' THEN ' [Common Filing]'
+                            WHEN c.court_code IS NOT NULL AND tbl.table_name IS NOT NULL THEN ' [' || c.court_code || ' / ' || sec.section_name || ' / ' || tbl.table_name || ']'
+                            WHEN c.court_code IS NOT NULL AND sec.section_name IS NOT NULL THEN ' [' || c.court_code || ' / ' || sec.section_name || ']'
+                            WHEN c.court_code IS NOT NULL THEN ' [' || c.court_code || ']'
+                            ELSE ''
+                        END) FILTER (WHERE ua.is_active = TRUE)
+                    END AS active_roles_summary
              FROM users u
              JOIN staff s ON s.staff_id = u.staff_id
              LEFT JOIN user_assignments ua ON ua.user_id = u.user_id
              LEFT JOIN roles r ON r.role_id = ua.role_id
              LEFT JOIN courts c ON c.court_id = ua.court_id
+             LEFT JOIN sections sec ON sec.section_id = ua.section_id
+             LEFT JOIN section_tables tbl ON tbl.table_id = ua.table_id
              $whereSql
              GROUP BY u.user_id, s.staff_id
              ORDER BY u.created_at DESC, u.username ASC"
@@ -611,45 +624,137 @@ final class UserAdminService
         return $stmt->fetchAll();
     }
 
+    /**
+     * List active users who currently have zero active assignments (eligible for a new assignment).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function listUsersWithoutActiveAssignment(PDO $pdo): array
+    {
+        return $pdo->query(
+            "SELECT u.user_id, u.username, u.account_status,
+                    s.employee_code, s.full_name, s.designation
+             FROM users u
+             JOIN staff s ON s.staff_id = u.staff_id
+             WHERE u.account_status = 'ACTIVE'
+               AND s.is_active = TRUE
+               AND NOT EXISTS (
+                   SELECT 1 FROM user_assignments ua
+                   WHERE ua.user_id = u.user_id AND ua.is_active = TRUE
+               )
+             ORDER BY s.full_name ASC, u.username ASC"
+        )->fetchAll();
+    }
+
+    /**
+     * Identify users holding more than one active assignment (legacy conflict diagnostic).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function listConflictingUsers(PDO $pdo): array
+    {
+        $rows = $pdo->query(
+            "SELECT u.user_id, u.username, u.account_status,
+                    s.employee_code, s.full_name, s.designation,
+                    ua.assignment_id, ua.assignment_scope, ua.is_primary, ua.created_at,
+                    r.role_id, r.role_code, r.role_name,
+                    c.court_id, c.court_code, c.court_name,
+                    sec.section_id, sec.section_code, sec.section_name,
+                    tbl.table_id, tbl.table_code, tbl.table_name
+             FROM user_assignments ua
+             JOIN users u ON u.user_id = ua.user_id
+             JOIN staff s ON s.staff_id = u.staff_id
+             JOIN roles r ON r.role_id = ua.role_id
+             LEFT JOIN courts c ON c.court_id = ua.court_id
+             LEFT JOIN sections sec ON sec.section_id = ua.section_id
+             LEFT JOIN section_tables tbl ON tbl.table_id = ua.table_id
+             WHERE ua.is_active = TRUE
+               AND ua.user_id IN (
+                   SELECT user_id
+                   FROM user_assignments
+                   WHERE is_active = TRUE
+                   GROUP BY user_id
+                   HAVING COUNT(*) > 1
+               )
+             ORDER BY s.full_name ASC, ua.assignment_id ASC"
+        )->fetchAll();
+
+        $grouped = [];
+        foreach ($rows as $row) {
+            $uid = (int) $row['user_id'];
+            if (!isset($grouped[$uid])) {
+                $grouped[$uid] = [
+                    'user_id'        => $uid,
+                    'username'       => $row['username'],
+                    'account_status' => $row['account_status'],
+                    'employee_code'  => $row['employee_code'],
+                    'full_name'      => $row['full_name'],
+                    'designation'    => $row['designation'],
+                    'assignments'    => [],
+                ];
+            }
+            $grouped[$uid]['assignments'][] = $row;
+        }
+
+        return array_values($grouped);
+    }
+
     public static function assignRole(PDO $pdo, array $input, int $actorUserId, ?string $ip): int
     {
         $userId = Validator::validatePositiveInt($input['user_id'] ?? null, 'User Account');
-        $isPrimary = isset($input['is_primary']) && $input['is_primary'] === '1';
 
         $pdo->beginTransaction();
         try {
-            $user = self::getUser($pdo, $userId);
-            if ($user === null) {
+            $userStmt = $pdo->prepare(
+                'SELECT u.user_id, u.username, u.account_status, s.is_active AS staff_is_active
+                 FROM users u
+                 JOIN staff s ON s.staff_id = u.staff_id
+                 WHERE u.user_id = :uid
+                 FOR UPDATE OF u'
+            );
+            $userStmt->execute([':uid' => $userId]);
+            $user = $userStmt->fetch();
+            if ($user === false) {
                 throw new RuntimeException('Selected user account does not exist.');
             }
 
             $resolved = self::validateAssignmentTarget($pdo, $input);
 
-            // Prevent duplicate identical active assignment
-            $dupStmt = $pdo->prepare(
-                'SELECT 1 FROM user_assignments
-                 WHERE user_id = :uid
-                   AND role_id = :rid
-                   AND assignment_scope = :scope
-                   AND COALESCE(court_id, 0) = COALESCE(:cid::SMALLINT, 0)
-                   AND COALESCE(section_id, 0) = COALESCE(:sid::BIGINT, 0)
-                   AND COALESCE(table_id, 0) = COALESCE(:tid::BIGINT, 0)
-                   AND is_active = TRUE
-                 LIMIT 1'
+            $existingStmt = $pdo->prepare(
+                'SELECT ua.assignment_id, ua.assignment_scope, r.role_code, r.role_name
+                 FROM user_assignments ua
+                 JOIN roles r ON r.role_id = ua.role_id
+                 WHERE ua.user_id = :uid AND ua.is_active = TRUE
+                 FOR UPDATE OF ua'
             );
-            $dupStmt->execute([
-                ':uid'   => $userId,
-                ':rid'   => $resolved['role_id'],
-                ':scope' => $resolved['assignment_scope'],
-                ':cid'   => $resolved['court_id'],
-                ':sid'   => $resolved['section_id'],
-                ':tid'   => $resolved['table_id'],
-            ]);
-            if ($dupStmt->fetchColumn() !== false) {
-                throw new RuntimeException('This user already holds an active assignment for the exact same role and organisational target.');
+            $existingStmt->execute([':uid' => $userId]);
+            $existing = $existingStmt->fetchAll();
+
+            if (count($existing) > 0) {
+                $pdo->rollBack();
+                AuditService::log(
+                    $pdo,
+                    $actorUserId,
+                    'USER_MANAGEMENT',
+                    'DUPLICATE_ASSIGNMENT_ATTEMPTED',
+                    'user_assignments',
+                    (string) $userId,
+                    ['active_assignment_count' => count($existing), 'existing_role' => $existing[0]['role_code']],
+                    [
+                        'username'       => $user['username'],
+                        'attempted_role' => $resolved['role_code'],
+                        'attempted_scope'=> $resolved['scope_label'],
+                        'result'         => 'DENIED',
+                    ],
+                    $ip
+                );
+                throw new RuntimeException(
+                    'Single-role policy violation: this user already holds an active assignment (' .
+                    $existing[0]['role_name'] . '). Use Change Role / Assignment or revoke the active assignment first.'
+                );
             }
 
-            $assignmentId = self::insertAssignmentRow($pdo, $userId, $resolved, $isPrimary, $actorUserId);
+            $assignmentId = self::insertAssignmentRow($pdo, $userId, $resolved, true, $actorUserId);
 
             AuditService::log(
                 $pdo,
@@ -671,6 +776,233 @@ final class UserAdminService
 
             $pdo->commit();
             return $assignmentId;
+        } catch (PDOException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            if ((string) $e->getCode() === '23505') {
+                AuditService::log(
+                    $pdo,
+                    $actorUserId,
+                    'USER_MANAGEMENT',
+                    'DUPLICATE_ASSIGNMENT_ATTEMPTED',
+                    'user_assignments',
+                    (string) $userId,
+                    null,
+                    ['sqlstate' => '23505', 'result' => 'DENIED'],
+                    $ip
+                );
+                throw new RuntimeException('Single-role policy violation: user already holds an active role assignment.');
+            }
+            throw $e;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Atomically replace a user's single active role and organisational assignment while preserving full history.
+     */
+    public static function replaceUserAssignment(PDO $pdo, int $userId, array $input, int $actorUserId, ?string $ip): int
+    {
+        $pdo->beginTransaction();
+        try {
+            $userStmt = $pdo->prepare(
+                'SELECT u.user_id, u.username, u.account_status, s.is_active AS staff_is_active
+                 FROM users u
+                 JOIN staff s ON s.staff_id = u.staff_id
+                 WHERE u.user_id = :uid
+                 FOR UPDATE OF u'
+            );
+            $userStmt->execute([':uid' => $userId]);
+            $user = $userStmt->fetch();
+            if ($user === false) {
+                throw new RuntimeException('Selected user account does not exist.');
+            }
+
+            $activeStmt = $pdo->prepare(
+                'SELECT ua.*, r.role_code, r.role_name
+                 FROM user_assignments ua
+                 JOIN roles r ON r.role_id = ua.role_id
+                 WHERE ua.user_id = :uid AND ua.is_active = TRUE
+                 ORDER BY ua.assignment_id ASC
+                 FOR UPDATE OF ua'
+            );
+            $activeStmt->execute([':uid' => $userId]);
+            $activeRows = $activeStmt->fetchAll();
+
+            if (count($activeRows) === 0) {
+                throw new RuntimeException('This user currently has no active assignment to replace. Grant an initial assignment instead.');
+            }
+            if (count($activeRows) > 1) {
+                throw new RuntimeException('This user holds conflicting active assignments that must be reconciled before changing their role.');
+            }
+
+            $old = $activeRows[0];
+            $resolved = self::validateAssignmentTarget($pdo, $input);
+
+            $sameAssignment = (int) $old['role_id'] === $resolved['role_id']
+                && (string) $old['assignment_scope'] === $resolved['assignment_scope']
+                && ($old['court_id'] === null ? null : (int) $old['court_id']) === $resolved['court_id']
+                && ($old['section_id'] === null ? null : (int) $old['section_id']) === $resolved['section_id']
+                && ($old['table_id'] === null ? null : (int) $old['table_id']) === $resolved['table_id'];
+
+            if ($sameAssignment) {
+                throw new RuntimeException('Selected role and organisational scope match the user\'s current active assignment.');
+            }
+
+            if ($old['role_code'] === 'SUPER_ADMIN' && $resolved['role_code'] !== 'SUPER_ADMIN') {
+                self::ensureOtherActiveSuperAdminRemains($pdo, null, (int) $old['assignment_id']);
+            }
+
+            $pdo->prepare(
+                'UPDATE user_assignments
+                 SET is_active = FALSE, is_primary = FALSE, effective_until = NOW()
+                 WHERE assignment_id = :aid'
+            )->execute([':aid' => (int) $old['assignment_id']]);
+
+            $newAssignmentId = self::insertAssignmentRow($pdo, $userId, $resolved, true, $actorUserId);
+
+            $pdo->prepare('UPDATE users SET updated_at = NOW() WHERE user_id = :uid')
+                ->execute([':uid' => $userId]);
+
+            AuditService::log(
+                $pdo,
+                $actorUserId,
+                'USER_MANAGEMENT',
+                'ROLE_ASSIGNMENT_REPLACED',
+                'user_assignments',
+                (string) $newAssignmentId,
+                [
+                    'previous_assignment_id' => (int) $old['assignment_id'],
+                    'previous_role_code'     => $old['role_code'],
+                    'previous_role_name'     => $old['role_name'],
+                    'previous_scope'         => $old['assignment_scope'],
+                    'previous_court_id'      => $old['court_id'] !== null ? (int) $old['court_id'] : null,
+                    'previous_section_id'    => $old['section_id'] !== null ? (int) $old['section_id'] : null,
+                    'previous_table_id'      => $old['table_id'] !== null ? (int) $old['table_id'] : null,
+                ],
+                [
+                    'scope'             => $resolved['scope_label'],
+                    'username'          => $user['username'],
+                    'assignment_id'     => $newAssignmentId,
+                    'new_role_code'     => $resolved['role_code'],
+                    'new_scope'         => $resolved['assignment_scope'],
+                    'new_court_id'      => $resolved['court_id'],
+                    'new_section_id'    => $resolved['section_id'],
+                    'new_table_id'      => $resolved['table_id'],
+                    'result'            => 'SUCCESS',
+                ],
+                $ip
+            );
+
+            $pdo->commit();
+            return $newAssignmentId;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Explicitly reconcile a user holding >1 active assignments by retaining only $keepAssignmentId.
+     */
+    public static function reconcileUserAssignments(PDO $pdo, int $userId, int $keepAssignmentId, int $actorUserId, ?string $ip): void
+    {
+        $pdo->beginTransaction();
+        try {
+            $userStmt = $pdo->prepare(
+                'SELECT user_id, username FROM users WHERE user_id = :uid FOR UPDATE'
+            );
+            $userStmt->execute([':uid' => $userId]);
+            $user = $userStmt->fetch();
+            if ($user === false) {
+                throw new RuntimeException('Selected user account does not exist.');
+            }
+
+            $activeStmt = $pdo->prepare(
+                'SELECT ua.assignment_id, ua.assignment_scope, ua.court_id, ua.section_id, ua.table_id, r.role_code, r.role_name
+                 FROM user_assignments ua
+                 JOIN roles r ON r.role_id = ua.role_id
+                 WHERE ua.user_id = :uid AND ua.is_active = TRUE
+                 ORDER BY ua.assignment_id ASC
+                 FOR UPDATE OF ua'
+            );
+            $activeStmt->execute([':uid' => $userId]);
+            $activeRows = $activeStmt->fetchAll();
+
+            if (count($activeRows) <= 1) {
+                throw new RuntimeException('This user does not have conflicting active assignments.');
+            }
+
+            $kept = null;
+            $revoked = [];
+            foreach ($activeRows as $row) {
+                if ((int) $row['assignment_id'] === $keepAssignmentId) {
+                    $kept = $row;
+                } else {
+                    $revoked[] = $row;
+                }
+            }
+
+            if ($kept === null) {
+                throw new RuntimeException('Selected assignment to retain does not belong to this user\'s active assignments.');
+            }
+
+            $revokingSuperAdmin = false;
+            foreach ($revoked as $rRow) {
+                if ($rRow['role_code'] === 'SUPER_ADMIN') {
+                    $revokingSuperAdmin = true;
+                }
+            }
+            if ($revokingSuperAdmin && $kept['role_code'] !== 'SUPER_ADMIN') {
+                self::ensureOtherActiveSuperAdminRemains($pdo, $userId, null);
+            }
+
+            $revokeIds = array_map(static fn (array $r): int => (int) $r['assignment_id'], $revoked);
+            $revokeStmt = $pdo->prepare(
+                'UPDATE user_assignments
+                 SET is_active = FALSE, is_primary = FALSE, effective_until = NOW()
+                 WHERE user_id = :uid AND is_active = TRUE AND assignment_id <> :keep_aid'
+            );
+            $revokeStmt->execute([':uid' => $userId, ':keep_aid' => $keepAssignmentId]);
+
+            $pdo->prepare(
+                'UPDATE user_assignments SET is_primary = TRUE WHERE assignment_id = :keep_aid'
+            )->execute([':keep_aid' => $keepAssignmentId]);
+
+            $pdo->prepare('UPDATE users SET updated_at = NOW() WHERE user_id = :uid')
+                ->execute([':uid' => $userId]);
+
+            AuditService::log(
+                $pdo,
+                $actorUserId,
+                'USER_MANAGEMENT',
+                'CONFLICTING_ASSIGNMENTS_RECONCILED',
+                'user_assignments',
+                (string) $keepAssignmentId,
+                [
+                    'username'               => $user['username'],
+                    'active_before_count'    => count($activeRows),
+                    'revoked_assignment_ids' => $revokeIds,
+                ],
+                [
+                    'username'            => $user['username'],
+                    'kept_assignment_id'  => $keepAssignmentId,
+                    'kept_role_code'      => $kept['role_code'],
+                    'kept_scope'          => $kept['assignment_scope'],
+                    'revoked_count'       => count($revoked),
+                    'result'              => 'SUCCESS',
+                ],
+                $ip
+            );
+
+            $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -707,9 +1039,12 @@ final class UserAdminService
 
             $pdo->prepare(
                 'UPDATE user_assignments
-                 SET is_active = FALSE, effective_until = NOW()
+                 SET is_active = FALSE, is_primary = FALSE, effective_until = NOW()
                  WHERE assignment_id = :aid'
             )->execute([':aid' => $assignmentId]);
+
+            $pdo->prepare('UPDATE users SET updated_at = NOW() WHERE user_id = :uid')
+                ->execute([':uid' => (int) $row['user_id']]);
 
             AuditService::log(
                 $pdo,

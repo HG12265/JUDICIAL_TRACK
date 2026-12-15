@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 /**
- * JUDICIAL TRACK — Active Assignment Resolution, Route Mapping & Workspace Switching
+ * JUDICIAL TRACK — Single Active Assignment Resolution & Route Mapping
+ * Enforces ONE USER = ONE ROLE = ONE ACTIVE ORGANISATIONAL ASSIGNMENT.
  */
 
 if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string) $_SERVER['SCRIPT_FILENAME']) === __FILE__) {
@@ -13,33 +14,23 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string
 final class WorkspaceContext
 {
     /**
-     * Resolve the user's currently active assignment from session state, falling back
-     * deterministically to the user's primary (or highest-priority) active assignment.
+     * Resolve the user's single active assignment.
+     * Never silently selects one assignment when 0 or multiple active assignments exist.
      *
      * @param array<int, array<string, mixed>> $assignments
      * @return array<string, mixed>
      */
-    public static function resolveActiveAssignment(array $assignments): array
+    public static function resolveSingleActiveAssignment(array $assignments): array
     {
-        if (count($assignments) === 0) {
-            throw new RuntimeException('No active organisational assignments exist for this user.');
+        $count = count($assignments);
+        if ($count === 0) {
+            throw new RuntimeException('No active organisational assignment exists for this user.');
+        }
+        if ($count > 1) {
+            throw new RuntimeException('Multiple conflicting active assignments exist for this user and must be reconciled.');
         }
 
-        $sessionAssignmentId = isset($_SESSION['jt_active_assignment_id'])
-            ? (int) $_SESSION['jt_active_assignment_id']
-            : 0;
-
-        if ($sessionAssignmentId > 0) {
-            foreach ($assignments as $assignment) {
-                if ((int) $assignment['assignment_id'] === $sessionAssignmentId) {
-                    return $assignment;
-                }
-            }
-        }
-
-        $defaultAssignment = $assignments[0];
-        $_SESSION['jt_active_assignment_id'] = (int) $defaultAssignment['assignment_id'];
-        return $defaultAssignment;
+        return $assignments[0];
     }
 
     /**
@@ -58,7 +49,7 @@ final class WorkspaceContext
             $roleCode === 'SECTION_STAFF' && $scope === 'SECTION' => '/section/dashboard.php',
             $roleCode === 'TABLE_STAFF' && $scope === 'TABLE' => '/table/dashboard.php',
             $roleCode === 'COMMON_FILING_STAFF' && $scope === 'COMMON_FILING' => '/filing/dashboard.php',
-            default => '/workspace.php',
+            default => '/login.php',
         };
     }
 
@@ -73,18 +64,18 @@ final class WorkspaceContext
             return self::dashboardUrlForAssignment($authUser['active_assignment']);
         }
         $assignments = $authUser['assignments'] ?? [];
-        if (is_array($assignments) && count($assignments) > 0) {
+        if (is_array($assignments) && count($assignments) === 1) {
             return self::dashboardUrlForAssignment($assignments[0]);
         }
         return '/login.php';
     }
 
     /**
-     * Format a concise human-readable label for an assignment selector option.
+     * Format a concise human-readable label for a role/scope assignment.
      *
      * @param array<string, mixed> $assignment
      */
-    public static function formatAssignmentLabel(array $assignment): string
+    public static function formatAssignmentSummary(array $assignment): string
     {
         $roleName = (string) ($assignment['role_name'] ?? 'Staff');
         $scope = (string) ($assignment['assignment_scope'] ?? '');
@@ -137,82 +128,5 @@ final class WorkspaceContext
                 . '/TABLE:' . ($assignment['table_code'] ?? $assignment['table_id']);
         }
         return 'UNKNOWN';
-    }
-
-    /**
-     * Switch the current authenticated user's active workspace assignment after strict server validation.
-     *
-     * @param array<string, mixed> $authUser
-     * @return array{ok: bool, message: string, redirect: string}
-     */
-    public static function switchAssignment(
-        PDO $pdo,
-        array $authUser,
-        int $targetAssignmentId,
-        ?string $sourceIp = null
-    ): array {
-        $userId = (int) $authUser['user_id'];
-        $freshAssignments = AuthService::fetchActiveAssignments($pdo, $userId);
-
-        $matched = null;
-        foreach ($freshAssignments as $candidate) {
-            if ((int) $candidate['assignment_id'] === $targetAssignmentId) {
-                $matched = $candidate;
-                break;
-            }
-        }
-
-        if ($matched === null) {
-            AuditService::log(
-                $pdo,
-                $userId,
-                'AUTHORIZATION',
-                'WORKSPACE_SWITCH_DENIED',
-                'user_assignments',
-                (string) $targetAssignmentId,
-                null,
-                [
-                    'scope'  => self::formatAuditScope($authUser['active_assignment'] ?? $freshAssignments[0]),
-                    'result' => 'DENIED_403',
-                ],
-                $sourceIp
-            );
-            return [
-                'ok'       => false,
-                'message'  => 'The selected workspace assignment is unavailable, revoked, or does not belong to your account.',
-                'redirect' => self::dashboardUrlForUser($authUser),
-            ];
-        }
-
-        $previousAssignment = $authUser['active_assignment'] ?? $freshAssignments[0];
-        $_SESSION['jt_active_assignment_id'] = (int) $matched['assignment_id'];
-        SessionManager::regenerate();
-
-        AuditService::log(
-            $pdo,
-            $userId,
-            'AUTHORIZATION',
-            'WORKSPACE_SWITCHED',
-            'user_assignments',
-            (string) $matched['assignment_id'],
-            [
-                'assignment_id' => (int) $previousAssignment['assignment_id'],
-                'role_code'     => $previousAssignment['role_code'],
-                'scope'         => self::formatAuditScope($previousAssignment),
-            ],
-            [
-                'assignment_id' => (int) $matched['assignment_id'],
-                'role_code'     => $matched['role_code'],
-                'scope'         => self::formatAuditScope($matched),
-                'result'        => 'SUCCESS',
-            ],
-            $sourceIp
-        );
-
-        return [
-            'ok'       => true,
-            'message'  => 'Switched active workspace to ' . self::formatAssignmentLabel($matched) . '.',
-            'redirect' => self::dashboardUrlForAssignment($matched),
-        ];
     }
 }
