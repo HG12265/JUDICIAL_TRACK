@@ -30,6 +30,7 @@ final class MovementService
         $token = QrScannerService::normalizeAndValidateToken((string) ($input['qr_token'] ?? ''));
         $remarks = Validator::cleanString((string) ($input['dispatch_remarks'] ?? ''), 1000);
         $unsealedAudit = null;
+        $incompleteScrutinyAudit = null;
 
         $pdo->beginTransaction();
         try {
@@ -121,7 +122,8 @@ final class MovementService
                             c.temporary_case_number, c.permanent_case_number,
                     cb.current_movement_status AS bundle_movement_status,
                     cb.tracked_entity_id AS bundle_tracked_entity_id,
-                    cb.sealing_status, cb.latest_sealing_record_id
+                    cb.sealing_status, cb.latest_sealing_record_id,
+                    cb.scrutiny_status, cb.latest_scrutiny_record_id
                      FROM documents d
                      JOIN case_bundles cb ON cb.bundle_id = d.bundle_id
                      JOIN cases c ON c.case_id = d.case_id
@@ -161,6 +163,16 @@ final class MovementService
                         'item_ref'  => $itemRef,
                     ];
                     throw new RuntimeException($sealChk['reason']);
+                }
+            } elseif (($actor['section_type_code'] ?? '') === 'SCRUTINY') {
+                $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
+                if (!$scrutChk['verified']) {
+                    $incompleteScrutinyAudit = [
+                        'teid'      => $teId,
+                        'kind'      => $kind,
+                        'item_ref'  => $itemRef,
+                    ];
+                    throw new RuntimeException($scrutChk['reason']);
                 }
             }
 
@@ -330,6 +342,26 @@ final class MovementService
                     $ip
                 );
             }
+            if ($incompleteScrutinyAudit !== null) {
+                AuditService::log(
+                    $pdo,
+                    $actor['user_id'],
+                    'DISPATCH_RECEIPT',
+                    'INCOMPLETE_SCRUTINY_DISPATCH_REJECTED',
+                    'tracked_entities',
+                    (string) $incompleteScrutinyAudit['teid'],
+                    null,
+                    [
+                        'scope'          => $actor['scope_label'],
+                        'entity_kind'    => $incompleteScrutinyAudit['kind'],
+                        'item_reference' => $incompleteScrutinyAudit['item_ref'],
+                        'token_suffix'   => QrCodeService::maskTokenForAudit($token),
+                        'reason'         => 'INCOMPLETE_SCRUTINY',
+                        'result'         => 'DENIED',
+                    ],
+                    $ip
+                );
+            }
             throw $e;
         }
     }
@@ -474,11 +506,12 @@ final class MovementService
 
             if ($kind === 'CASE_BUNDLE') {
                 $bStmt = $pdo->prepare(
-                    'SELECT cb.bundle_id, cb.bundle_reference_number, c.temporary_case_number, c.permanent_case_number
+                    'SELECT cb.bundle_id, cb.case_id, cb.bundle_reference_number, cb.scrutiny_status,
+                            c.temporary_case_number, c.permanent_case_number, c.case_status_code
                      FROM case_bundles cb
                      JOIN cases c ON c.case_id = cb.case_id
                      WHERE cb.tracked_entity_id = :teid
-                     FOR UPDATE OF cb'
+                     FOR UPDATE OF cb, c'
                 );
                 $bStmt->execute([':teid' => $teId]);
                 $bRow = $bStmt->fetch();
@@ -487,33 +520,59 @@ final class MovementService
                 }
 
                 $isSealingReceiver = ($actor['section_type_code'] ?? '') === 'SEALING';
-                $updB = $pdo->prepare(
-                    $isSealingReceiver
-                        ? "UPDATE case_bundles
-                           SET current_section_id = :csid,
-                               current_table_id = :ctid,
-                               current_custodian_staff_id = :cstaff,
-                               current_movement_status = 'RECEIVED',
-                               sealing_status = 'PENDING_SEALING',
-                               latest_sealing_record_id = NULL,
-                               last_verified_at = NOW(),
-                               updated_by = :uby
-                           WHERE bundle_id = :bid"
-                        : "UPDATE case_bundles
-                           SET current_section_id = :csid,
-                               current_table_id = :ctid,
-                               current_custodian_staff_id = :cstaff,
-                               current_movement_status = 'RECEIVED',
-                               last_verified_at = NOW(),
-                               updated_by = :uby
-                           WHERE bundle_id = :bid"
-                );
+                $isScrutinyReceiver = ($actor['section_type_code'] ?? '') === 'SCRUTINY';
+                if ($isSealingReceiver) {
+                    $updB = $pdo->prepare(
+                        "UPDATE case_bundles
+                         SET current_section_id = :csid,
+                             current_table_id = :ctid,
+                             current_custodian_staff_id = :cstaff,
+                             current_movement_status = 'RECEIVED',
+                             sealing_status = 'PENDING_SEALING',
+                             latest_sealing_record_id = NULL,
+                             last_verified_at = NOW(),
+                             updated_by = :uby
+                         WHERE bundle_id = :bid"
+                    );
+                } elseif ($isScrutinyReceiver && empty($bRow['permanent_case_number'])) {
+                    $updB = $pdo->prepare(
+                        "UPDATE case_bundles
+                         SET current_section_id = :csid,
+                             current_table_id = :ctid,
+                             current_custodian_staff_id = :cstaff,
+                             current_movement_status = 'RECEIVED',
+                             scrutiny_status = CASE WHEN scrutiny_status = 'DISCREPANCY_RECORDED' THEN 'DISCREPANCY_RECORDED' ELSE 'PENDING_SCRUTINY' END,
+                             last_verified_at = NOW(),
+                             updated_by = :uby
+                         WHERE bundle_id = :bid"
+                    );
+                } else {
+                    $updB = $pdo->prepare(
+                        "UPDATE case_bundles
+                         SET current_section_id = :csid,
+                             current_table_id = :ctid,
+                             current_custodian_staff_id = :cstaff,
+                             current_movement_status = 'RECEIVED',
+                             last_verified_at = NOW(),
+                             updated_by = :uby
+                         WHERE bundle_id = :bid"
+                    );
+                }
                 $updB->bindValue(':csid', $actor['section_id'], PDO::PARAM_INT);
                 $updB->bindValue(':ctid', $actor['table_id'], $actor['table_id'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
                 $updB->bindValue(':cstaff', $actor['staff_id'], PDO::PARAM_INT);
                 $updB->bindValue(':uby', $actor['user_id'], PDO::PARAM_INT);
                 $updB->bindValue(':bid', (int) $bRow['bundle_id'], PDO::PARAM_INT);
                 $updB->execute();
+
+                if ($isScrutinyReceiver && empty($bRow['permanent_case_number']) && (string) $bRow['case_status_code'] === 'TEMP_REGISTERED') {
+                    $pdo->prepare(
+                        "UPDATE cases SET case_status_code = 'PENDING_SCRUTINY', updated_by = :uby WHERE case_id = :cid"
+                    )->execute([
+                        ':uby' => $actor['user_id'],
+                        ':cid' => (int) $bRow['case_id'],
+                    ]);
+                }
 
                 $insertCustody($teId, 'Bundle receipt acknowledged via QR scan at ' . $actor['scope_label'] . ($notes !== '' ? ' (' . $notes . ')' : ''));
 
@@ -549,6 +608,8 @@ final class MovementService
                 $caseLabel = !empty($bRow['permanent_case_number'])
                     ? (string) $bRow['permanent_case_number']
                     : (string) $bRow['temporary_case_number'];
+                $permNo = !empty($bRow['permanent_case_number']) ? (string) $bRow['permanent_case_number'] : null;
+                $tempNo = (string) $bRow['temporary_case_number'];
             } else {
                 $dStmt = $pdo->prepare(
                     'SELECT d.document_id, d.bundle_id, c.temporary_case_number, c.permanent_case_number
@@ -589,6 +650,8 @@ final class MovementService
                 $caseLabel = !empty($dRow['permanent_case_number'])
                     ? (string) $dRow['permanent_case_number']
                     : (string) $dRow['temporary_case_number'];
+                $permNo = !empty($dRow['permanent_case_number']) ? (string) $dRow['permanent_case_number'] : null;
+                $tempNo = (string) $dRow['temporary_case_number'];
             }
 
             AuditService::log(
@@ -615,15 +678,17 @@ final class MovementService
             $pdo->commit();
 
             return [
-                'movement_id'     => $movementId,
-                'receipt_id'      => $receiptId,
-                'entity_kind'     => $kind,
-                'case_number'     => $caseLabel,
-                'item_reference'  => $itemRef,
-                'received_by'     => $actor['full_name'] . ' (' . $actor['username'] . ')',
-                'received_scope'  => $actor['scope_label'],
-                'received_at_ist' => CustodyService::formatKolkata((string) $recRow['received_at']),
-                'movement_status' => 'RECEIVED',
+                'movement_id'           => $movementId,
+                'receipt_id'            => $receiptId,
+                'entity_kind'           => $kind,
+                'case_number'           => $caseLabel,
+                'temporary_case_number' => $tempNo,
+                'permanent_case_number' => $permNo,
+                'item_reference'        => $itemRef,
+                'received_by'           => $actor['full_name'] . ' (' . $actor['username'] . ')',
+                'received_scope'        => $actor['scope_label'],
+                'received_at_ist'       => CustodyService::formatKolkata((string) $recRow['received_at']),
+                'movement_status'       => 'RECEIVED',
             ];
         } catch (PDOException $e) {
             if ($pdo->inTransaction()) {
@@ -859,6 +924,8 @@ final class MovementService
                     COALESCE(c_b.case_title, c_d.case_title) AS case_title,
                     COALESCE(cb.bundle_id, cb_d.bundle_id) AS bundle_id,
                     COALESCE(cb.bundle_reference_number, cb_d.bundle_reference_number) AS bundle_reference_number,
+                    COALESCE(cb.scrutiny_status, cb_d.scrutiny_status, 'NOT_APPLICABLE') AS scrutiny_status,
+                    COALESCE(c_b.verified_at, c_d.verified_at) AS scrutiny_verified_at,
                     COALESCE(cb.current_section_id, d.current_section_id) AS item_custody_section_id,
                     COALESCE(cb.current_table_id, d.current_table_id) AS item_custody_table_id,
                     COALESCE(cb.current_movement_status, d.current_movement_status) AS item_current_status,

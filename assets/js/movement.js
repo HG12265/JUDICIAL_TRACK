@@ -272,6 +272,9 @@
                     if (item.sealing_status_label) {
                         addMetaRow('Sealing Status', item.sealing_status_label);
                     }
+                    if (item.scrutiny_status_label && item.scrutiny_status !== 'NOT_APPLICABLE') {
+                        addMetaRow('Scrutiny Status', item.scrutiny_status_label + (item.scrutiny_verified_by_name ? ' by ' + item.scrutiny_verified_by_name : ''));
+                    }
                 } else {
                     addMetaRow('Document Reference', item.document_reference || '—');
                     addMetaRow('Document Type', item.document_type_name || '—');

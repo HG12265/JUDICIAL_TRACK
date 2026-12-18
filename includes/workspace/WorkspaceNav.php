@@ -53,24 +53,16 @@ final class WorkspaceNav
     }
 
     /**
+     * Build the File Movement / Section Operations navigation group dynamically.
+     *
      * @param array<string, mixed> $authUser
-     * @return array<string, array<int, array{key: string, label: string, href: string, icon: string}>>
+     * @return array{title: string, items: array<int, array{key: string, label: string, href: string, icon: string}>}
      */
-    public static function sectionNav(array $authUser): array
+    private static function buildSectionMovementGroup(array $authUser, string $sectionTypeCode): array
     {
-        $isSealing = (string) ($authUser['active_assignment']['section_type_code'] ?? '') === 'SEALING';
-
-        $groups = [
-            'Section Workspace' => [
-                ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/section/dashboard.php', 'icon' => '&#9638;'],
-                ['key' => 'details', 'label' => 'My Section', 'href' => '/section/details.php', 'icon' => '&#9635;'],
-                ['key' => 'tables', 'label' => 'Physical Work Tables', 'href' => '/section/tables.php', 'icon' => '&#9707;'],
-                ['key' => 'staff', 'label' => 'Section Staff Directory', 'href' => '/section/staff.php', 'icon' => '&#9823;'],
-            ],
-        ];
-
         $mvItems = [];
-        if ($isSealing) {
+
+        if ($sectionTypeCode === 'SEALING') {
             if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
                 $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
             }
@@ -82,19 +74,55 @@ final class WorkspaceNav
             $mvItems[] = ['key' => 'sealing_sealed', 'label' => 'Sealed Bundles', 'href' => '/sealing/sealed.php', 'icon' => '&#9745;'];
             $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
             $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
-            $groups['Sealing & File Movement'] = $mvItems;
-        } else {
-            if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
-                $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
-            }
+            return ['title' => 'Sealing & File Movement', 'items' => $mvItems];
+        }
+
+        if ($sectionTypeCode === 'SCRUTINY') {
             if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
                 $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
             }
+            if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
+                $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
+            }
             $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
+            $mvItems[] = ['key' => 'scrutiny_pending', 'label' => 'Pending Scrutiny', 'href' => '/scrutiny/pending.php', 'icon' => '&#9744;'];
+            $mvItems[] = ['key' => 'scrutiny_completed', 'label' => 'Completed Scrutiny', 'href' => '/scrutiny/completed.php', 'icon' => '&#9745;'];
             $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
             $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
-            $groups['File Movement'] = $mvItems;
+            return ['title' => 'Scrutiny & File Movement', 'items' => $mvItems];
         }
+
+        if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
+            $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
+        }
+        if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
+            $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
+        }
+        $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
+        $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
+        $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
+        return ['title' => 'File Movement', 'items' => $mvItems];
+    }
+
+    /**
+     * @param array<string, mixed> $authUser
+     * @return array<string, array<int, array{key: string, label: string, href: string, icon: string}>>
+     */
+    public static function sectionNav(array $authUser): array
+    {
+        $typeCode = (string) ($authUser['active_assignment']['section_type_code'] ?? '');
+
+        $groups = [
+            'Section Workspace' => [
+                ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/section/dashboard.php', 'icon' => '&#9638;'],
+                ['key' => 'details', 'label' => 'My Section', 'href' => '/section/details.php', 'icon' => '&#9635;'],
+                ['key' => 'tables', 'label' => 'Physical Work Tables', 'href' => '/section/tables.php', 'icon' => '&#9707;'],
+                ['key' => 'staff', 'label' => 'Section Staff Directory', 'href' => '/section/staff.php', 'icon' => '&#9823;'],
+            ],
+        ];
+
+        $mvGroup = self::buildSectionMovementGroup($authUser, $typeCode);
+        $groups[$mvGroup['title']] = $mvGroup['items'];
 
         if (AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS')) {
             $groups['Monitoring'] = [
@@ -111,7 +139,7 @@ final class WorkspaceNav
      */
     public static function tableNav(array $authUser): array
     {
-        $isSealing = (string) ($authUser['active_assignment']['section_type_code'] ?? '') === 'SEALING';
+        $typeCode = (string) ($authUser['active_assignment']['section_type_code'] ?? '');
 
         $groups = [
             'Work Table Workspace' => [
@@ -121,32 +149,8 @@ final class WorkspaceNav
             ],
         ];
 
-        $mvItems = [];
-        if ($isSealing) {
-            if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
-                $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
-            }
-            if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
-                $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
-            }
-            $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
-            $mvItems[] = ['key' => 'sealing_pending', 'label' => 'Pending Sealing', 'href' => '/sealing/pending.php', 'icon' => '&#9744;'];
-            $mvItems[] = ['key' => 'sealing_sealed', 'label' => 'Sealed Bundles', 'href' => '/sealing/sealed.php', 'icon' => '&#9745;'];
-            $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
-            $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
-            $groups['Sealing & File Movement'] = $mvItems;
-        } else {
-            if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
-                $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
-            }
-            if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
-                $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
-            }
-            $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
-            $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
-            $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
-            $groups['File Movement'] = $mvItems;
-        }
+        $mvGroup = self::buildSectionMovementGroup($authUser, $typeCode);
+        $groups[$mvGroup['title']] = $mvGroup['items'];
 
         if (AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS')) {
             $groups['Monitoring'] = [

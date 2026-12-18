@@ -55,16 +55,22 @@ final class WorkflowValidationService
             }
         }
 
-        if ($srcTypeCode === 'SCRUTINY' && empty($item['permanent_case_number'])) {
-            return [
-                'internal_allowed'        => false,
-                'internal_blocked_reason' => 'Forwarding from Scrutiny requires permanent case number verification (Phase 09). Mandatory Other destination remains available if authorised.',
-                'prefill_court_id'        => null,
-                'prefill_section_id'      => null,
-                'courts'                  => [],
-                'sections'                => [],
-                'tables'                  => [],
-            ];
+        if ($srcTypeCode === 'SCRUTINY') {
+            if (!class_exists('ScrutinyService', false)) {
+                require_once __DIR__ . '/ScrutinyService.php';
+            }
+            $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
+            if (!$scrutChk['verified']) {
+                return [
+                    'internal_allowed'        => false,
+                    'internal_blocked_reason' => $scrutChk['reason'],
+                    'prefill_court_id'        => null,
+                    'prefill_section_id'      => null,
+                    'courts'                  => [],
+                    'sections'                => [],
+                    'tables'                  => [],
+                ];
+            }
         }
 
         // Load active workflow rules originating from the actor's section type (excluding inter-court Scrutiny transfer until Phase 10)
@@ -161,9 +167,11 @@ final class WorkflowValidationService
         return [
             'internal_allowed'        => count($courts) > 0 && count($sections) > 0,
             'internal_blocked_reason' => count($sections) === 0
-                ? ($srcTypeCode === 'SEALING'
-                    ? 'No active Scrutiny (Sheristadar) Section is configured for this court. Configure an active Scrutiny Section before dispatching sealed bundles.'
-                    : 'No active authorised destination section is configured for this court route.')
+                ? match ($srcTypeCode) {
+                    'SEALING'  => 'No active Scrutiny (Sheristadar) Section is configured for this court. Configure an active Scrutiny Section before dispatching sealed bundles.',
+                    'SCRUTINY' => 'No active Bench Clerk Section is configured for this court. Configure an active Bench Clerk Section before dispatching verified bundles.',
+                    default    => 'No active authorised destination section is configured for this court route.',
+                }
                 : null,
             'prefill_court_id'        => $prefillCourtId,
             'prefill_section_id'      => $prefillSectionId,
@@ -205,6 +213,15 @@ final class WorkflowValidationService
             $sealChk = SealingService::checkBundleSealedForActor($pdo, $actor, $item);
             if (!$sealChk['sealed']) {
                 throw new RuntimeException($sealChk['reason']);
+            }
+        }
+        if ($srcTypeCode === 'SCRUTINY') {
+            if (!class_exists('ScrutinyService', false)) {
+                require_once __DIR__ . '/ScrutinyService.php';
+            }
+            $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
+            if (!$scrutChk['verified']) {
+                throw new RuntimeException($scrutChk['reason']);
             }
         }
 

@@ -10,6 +10,7 @@ require_once dirname(__DIR__) . '/includes/middleware/AccessControl.php';
 require_once dirname(__DIR__) . '/includes/services/WorkspaceScopeService.php';
 require_once dirname(__DIR__) . '/includes/services/CustodyService.php';
 require_once dirname(__DIR__) . '/includes/services/SealingService.php';
+require_once dirname(__DIR__) . '/includes/services/ScrutinyService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -25,8 +26,11 @@ $tableId = (int) $active['table_id'];
 $table = WorkspaceScopeService::getScopedSectionTable($pdo, $courtId, $sectionId, $tableId);
 $coAssigned = WorkspaceScopeService::listCoAssignedTableStaff($pdo, $tableId);
 $mvStats = CustodyService::getDashboardMovementStats($pdo, $authUser);
-$isSealingTable = (string) ($active['section_type_code'] ?? '') === 'SEALING';
+$sectionTypeCode = (string) ($active['section_type_code'] ?? '');
+$isSealingTable = $sectionTypeCode === 'SEALING';
+$isScrutinyTable = $sectionTypeCode === 'SCRUTINY';
 $sealStats = $isSealingTable ? SealingService::getSealingDashboardStats($pdo, $authUser) : null;
+$scrutStats = $isScrutinyTable ? ScrutinyService::getScrutinyDashboardStats($pdo, $authUser) : null;
 
 WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, WorkspaceNav::tableNav($authUser), [
     ['label' => 'Dashboard', 'href' => null],
@@ -43,10 +47,10 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
     </div>
     <div class="table-actions">
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')): ?>
-            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= $isSealingTable ? 'Receive File' : 'Receive (QR Scan)' ?></a>
+            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= ($isSealingTable || $isScrutinyTable) ? 'Receive File' : 'Receive (QR Scan)' ?></a>
         <?php endif; ?>
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')): ?>
-            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= $isSealingTable ? 'Dispatch File' : 'Dispatch (QR Scan)' ?></a>
+            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= ($isSealingTable || $isScrutinyTable) ? 'Dispatch File' : 'Dispatch (QR Scan)' ?></a>
         <?php endif; ?>
         <span class="badge <?= !empty($table['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
             <?= !empty($table['is_active']) ? 'Table Active' : 'Table Inactive' ?>
@@ -78,6 +82,44 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
             <div class="stat-label">Outgoing &mdash; In Transit</div>
             <div class="stat-value"><?= e($sealStats['sealed_in_transit_count']) ?></div>
             <div class="stat-note"><?= e($sealStats['sealed_total_count']) ?> total sealed &middot; <?= e($mvStats['dispatched_in_transit']) ?> outgoing</div>
+        </article>
+    </section>
+<?php elseif ($scrutStats !== null): ?>
+    <?php if ($scrutStats['discrepancy_open_count'] > 0): ?>
+        <div class="alert alert-warning" role="status">
+            <strong>Open Discrepancies:</strong> <?= e($scrutStats['discrepancy_open_count']) ?> case bundle(s) at this table have open verification discrepancies.
+            Review under <a href="/scrutiny/pending.php">Pending Scrutiny</a>.
+        </div>
+    <?php endif; ?>
+    <section class="stats-grid" aria-label="Scrutiny Work Table Summary">
+        <article class="stat-card">
+            <div class="stat-label">Incoming Files</div>
+            <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
+            <div class="stat-note">Addressed to this Scrutiny work table</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Pending Scrutiny</div>
+            <div class="stat-value"><?= e($scrutStats['pending_scrutiny_count']) ?></div>
+            <div class="stat-note"><?= e($scrutStats['discrepancy_open_count']) ?> with open discrepancies</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Completed Scrutiny</div>
+            <div class="stat-value"><?= e($scrutStats['completed_scrutiny_count']) ?></div>
+            <div class="stat-note">Verified &amp; permanently numbered</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Ready for Dispatch</div>
+            <div class="stat-value"><?= e($scrutStats['ready_for_dispatch_count']) ?></div>
+            <div class="stat-note">Ready to scan &amp; dispatch to Bench Clerk</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Outgoing &mdash; In Transit</div>
+            <div class="stat-value"><?= e($scrutStats['outgoing_in_transit_count']) ?></div>
+            <div class="stat-note"><?= e($mvStats['dispatched_in_transit']) ?> active outgoing</div>
         </article>
     </section>
 <?php else: ?>
@@ -159,6 +201,9 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
                 <?php if ($sealStats !== null): ?>
                     <a class="btn btn-primary btn-sm" href="/sealing/pending.php">Pending Sealing (<?= e($sealStats['pending_sealing_count']) ?>)</a>
                     <a class="btn btn-secondary btn-sm" href="/sealing/sealed.php">Sealed Bundles (<?= e($sealStats['sealed_total_count']) ?>)</a>
+                <?php elseif ($scrutStats !== null): ?>
+                    <a class="btn btn-primary btn-sm" href="/scrutiny/pending.php">Pending Scrutiny (<?= e($scrutStats['pending_scrutiny_count']) ?>)</a>
+                    <a class="btn btn-secondary btn-sm" href="/scrutiny/completed.php">Completed Scrutiny (<?= e($scrutStats['completed_scrutiny_count']) ?>)</a>
                 <?php endif; ?>
                 <a class="btn btn-secondary btn-sm" href="/movement/dispatched.php">Dispatched Files</a>
                 <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>

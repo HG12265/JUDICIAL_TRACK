@@ -17,6 +17,7 @@ require_once __DIR__ . '/CaseRegistrationService.php';
 require_once __DIR__ . '/CustodyService.php';
 require_once __DIR__ . '/WorkflowValidationService.php';
 require_once __DIR__ . '/SealingService.php';
+require_once __DIR__ . '/ScrutinyService.php';
 
 final class QrScannerService
 {
@@ -196,6 +197,28 @@ final class QrScannerService
                     );
                     throw new RuntimeException($sealChk['reason']);
                 }
+            } elseif (($actor['section_type_code'] ?? '') === 'SCRUTINY') {
+                $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
+                if (!$scrutChk['verified']) {
+                    AuditService::log(
+                        $pdo,
+                        (int) $authUser['user_id'],
+                        'DISPATCH_RECEIPT',
+                        'INCOMPLETE_SCRUTINY_DISPATCH_REJECTED',
+                        'tracked_entities',
+                        (string) $teId,
+                        null,
+                        [
+                            'scope'       => $actor['scope_label'],
+                            'mode'        => 'dispatch',
+                            'entity_kind' => $kind,
+                            'reason'      => 'INCOMPLETE_SCRUTINY',
+                            'result'      => 'DENIED',
+                        ],
+                        $ip
+                    );
+                    throw new RuntimeException($scrutChk['reason']);
+                }
             }
 
             $destOptions = WorkflowValidationService::getDispatchDestinationOptions($pdo, $actor, $item);
@@ -291,7 +314,9 @@ final class QrScannerService
                         cb.bundle_reference_number, cb.current_section_id, cb.current_table_id,
                         cb.current_custodian_staff_id, cb.current_movement_status, cb.last_verified_at,
                         cb.sealing_status, cb.latest_sealing_record_id,
+                        cb.scrutiny_status, cb.latest_scrutiny_record_id,
                         bsr.sealed_at, seal_st.full_name AS sealed_by_name,
+                        sr.verified_at AS scrutiny_verified_at, scr_st.full_name AS scrutiny_verified_by_name,
                         cs.court_id AS custody_court_id, cs.court_name AS custody_court_name,
                         sec.section_name AS custody_section_name, tbl.table_name AS custody_table_name,
                         st.full_name AS custodian_full_name,
@@ -302,6 +327,8 @@ final class QrScannerService
                  LEFT JOIN sections seal ON seal.section_id = c.intended_sealing_section_id
                  LEFT JOIN bundle_sealing_records bsr ON bsr.sealing_record_id = cb.latest_sealing_record_id
                  LEFT JOIN staff seal_st ON seal_st.staff_id = bsr.sealed_by_staff_id
+                 LEFT JOIN scrutiny_records sr ON sr.scrutiny_record_id = cb.latest_scrutiny_record_id
+                 LEFT JOIN staff scr_st ON scr_st.staff_id = sr.verified_by_staff_id
                  LEFT JOIN sections sec ON sec.section_id = cb.current_section_id
                  LEFT JOIN courts cs ON cs.court_id = sec.court_id
                  LEFT JOIN section_tables tbl ON tbl.table_id = cb.current_table_id
@@ -326,6 +353,13 @@ final class QrScannerService
                 'PENDING_SEALING' => 'Pending Sealing',
                 default           => 'Not Applicable',
             };
+            $row['scrutiny_verified_at_ist'] = !empty($row['scrutiny_verified_at']) ? CustodyService::formatKolkata((string) $row['scrutiny_verified_at']) : null;
+            $row['scrutiny_status_label'] = match ((string) ($row['scrutiny_status'] ?? 'NOT_APPLICABLE')) {
+                'VERIFIED'             => 'Verified' . (!empty($row['scrutiny_verified_at_ist']) ? ' (' . $row['scrutiny_verified_at_ist'] . ')' : ''),
+                'DISCREPANCY_RECORDED' => 'Discrepancy Recorded',
+                'PENDING_SCRUTINY'     => 'Pending Scrutiny',
+                default                => 'Not Applicable',
+            };
             return $row;
         }
 
@@ -341,6 +375,7 @@ final class QrScannerService
                     cb.bundle_reference_number,
                     cb.tracked_entity_id AS bundle_tracked_entity_id,
                     cb.sealing_status, cb.latest_sealing_record_id,
+                    cb.scrutiny_status, cb.latest_scrutiny_record_id,
                     (cb.current_movement_status IN ('IN_TRANSIT', 'DISPATCHED_EXTERNAL')) AS bundle_in_transit,
                     cs.court_id AS custody_court_id, cs.court_name AS custody_court_name,
                     sec.section_name AS custody_section_name, tbl.table_name AS custody_table_name,

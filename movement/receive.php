@@ -56,14 +56,16 @@ if ($receivedMvId !== null) {
         $mvRow = MovementService::getAuthorizedMovementDetails($pdo, $authUser, $receivedMvId);
         if ($mvRow !== null && (string) $mvRow['movement_status_code'] === 'RECEIVED') {
             $successRec = [
-                'movement_id'     => (int) $mvRow['movement_id'],
-                'entity_kind'     => (string) $mvRow['entity_kind'],
-                'case_number'     => (string) $mvRow['display_case_number'],
-                'item_reference'  => (string) $mvRow['item_reference'],
-                'received_by'     => (string) $mvRow['receiving_staff_name'] . ' (' . (string) $mvRow['received_by_username'] . ')',
-                'received_scope'  => (string) $mvRow['custody_label'],
-                'received_at_ist' => CustodyService::formatKolkata((string) $mvRow['received_at']),
-                'movement_status' => 'RECEIVED',
+                'movement_id'           => (int) $mvRow['movement_id'],
+                'entity_kind'           => (string) $mvRow['entity_kind'],
+                'case_number'           => (string) $mvRow['display_case_number'],
+                'temporary_case_number' => (string) $mvRow['temporary_case_number'],
+                'permanent_case_number' => !empty($mvRow['permanent_case_number']) ? (string) $mvRow['permanent_case_number'] : null,
+                'item_reference'        => (string) $mvRow['item_reference'],
+                'received_by'           => (string) $mvRow['receiving_staff_name'] . ' (' . (string) $mvRow['received_by_username'] . ')',
+                'received_scope'        => (string) $mvRow['custody_label'],
+                'received_at_ist'       => CustodyService::formatKolkata((string) $mvRow['received_at']),
+                'movement_status'       => 'RECEIVED',
             ];
         }
     }
@@ -102,7 +104,12 @@ WorkspaceLayout::begin('Receive File / Document', 'mv_receive', $authUser, Works
             <div class="meta-list">
                 <div class="meta-item">
                     <div class="meta-label">Case Number / Reference</div>
-                    <div class="meta-value mono"><?= e($successRec['case_number']) ?> &middot; <?= e($successRec['item_reference']) ?></div>
+                    <div class="meta-value mono">
+                        <?= e($successRec['case_number']) ?> &middot; <?= e($successRec['item_reference']) ?>
+                        <?php if (!empty($successRec['permanent_case_number']) && !empty($successRec['temporary_case_number'])): ?>
+                            <div class="form-help">Temporary No: <?= e($successRec['temporary_case_number']) ?> &middot; Permanent No: <?= e($successRec['permanent_case_number']) ?></div>
+                        <?php endif; ?>
+                    </div>
                 </div>
                 <div class="meta-item">
                     <div class="meta-label">Updated Verified Physical Custody</div>

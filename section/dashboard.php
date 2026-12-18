@@ -10,6 +10,7 @@ require_once dirname(__DIR__) . '/includes/middleware/AccessControl.php';
 require_once dirname(__DIR__) . '/includes/services/WorkspaceScopeService.php';
 require_once dirname(__DIR__) . '/includes/services/CustodyService.php';
 require_once dirname(__DIR__) . '/includes/services/SealingService.php';
+require_once dirname(__DIR__) . '/includes/services/ScrutinyService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -45,6 +46,8 @@ $typeCapabilities = [
 ];
 $typeCode = (string) ($section['type_code'] ?? '');
 $sealStats = $typeCode === 'SEALING' ? SealingService::getSealingDashboardStats($pdo, $authUser) : null;
+$scrutStats = $typeCode === 'SCRUTINY' ? ScrutinyService::getScrutinyDashboardStats($pdo, $authUser) : null;
+$isWorkflowStage = in_array($typeCode, ['SEALING', 'SCRUTINY'], true);
 $readinessText = $typeCapabilities[$typeCode] ?? 'Configured section workspace ready for future operational modules.';
 
 WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, WorkspaceNav::sectionNav($authUser), [
@@ -62,10 +65,10 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
     </div>
     <div class="table-actions">
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')): ?>
-            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= $typeCode === 'SEALING' ? 'Receive File' : 'Receive (QR Scan)' ?></a>
+            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= $isWorkflowStage ? 'Receive File' : 'Receive (QR Scan)' ?></a>
         <?php endif; ?>
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')): ?>
-            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= $typeCode === 'SEALING' ? 'Dispatch File' : 'Dispatch (QR Scan)' ?></a>
+            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= $isWorkflowStage ? 'Dispatch File' : 'Dispatch (QR Scan)' ?></a>
         <?php endif; ?>
         <span class="badge <?= !empty($section['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
             <?= !empty($section['is_active']) ? 'Section Active' : 'Section Inactive' ?>
@@ -117,6 +120,62 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
                 <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($mvStats['incoming_count']) ?>)</a>
                 <a class="btn btn-primary btn-sm" href="/sealing/pending.php">Pending Sealing (<?= e($sealStats['pending_sealing_count']) ?>)</a>
                 <a class="btn btn-secondary btn-sm" href="/sealing/sealed.php">Sealed Bundles (<?= e($sealStats['sealed_total_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/dispatched.php">Dispatched Files</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
+            </div>
+        </div>
+    </section>
+<?php elseif ($scrutStats !== null): ?>
+    <?php if ($scrutStats['discrepancy_open_count'] > 0): ?>
+        <div class="alert alert-warning" role="status">
+            <strong>Open Discrepancies:</strong> <?= e($scrutStats['discrepancy_open_count']) ?> case bundle(s) currently have open verification discrepancies requiring resolution before permanent number assignment and dispatch.
+            Inspect them under <a href="/scrutiny/pending.php">Pending Scrutiny</a>.
+        </div>
+    <?php endif; ?>
+
+    <section class="stats-grid" aria-label="Scrutiny Section Summary">
+        <article class="stat-card">
+            <div class="stat-label">Incoming Files</div>
+            <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
+            <div class="stat-note">Sealed arrivals pending QR receipt</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Pending Scrutiny</div>
+            <div class="stat-value"><?= e($scrutStats['pending_scrutiny_count']) ?></div>
+            <div class="stat-note"><?= e($scrutStats['discrepancy_open_count']) ?> with open discrepancies</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Completed Scrutiny</div>
+            <div class="stat-value"><?= e($scrutStats['completed_scrutiny_count']) ?></div>
+            <div class="stat-note">Verified &amp; assigned permanent numbers</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Ready for Dispatch</div>
+            <div class="stat-value"><?= e($scrutStats['ready_for_dispatch_count']) ?></div>
+            <div class="stat-note">Verified bundles awaiting Bench Clerk dispatch</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Outgoing &mdash; In Transit</div>
+            <div class="stat-value"><?= e($scrutStats['outgoing_in_transit_count']) ?></div>
+            <div class="stat-note"><?= e($mvStats['dispatched_in_transit']) ?> active outgoing movements</div>
+        </article>
+    </section>
+
+    <section class="panel" aria-labelledby="section-extension-title">
+        <div class="panel-header">
+            <h2 class="panel-title" id="section-extension-title">Scrutiny (Sheristadar) Operations</h2>
+            <span class="badge badge-gold">SCRUTINY WORKFLOW</span>
+        </div>
+        <div class="panel-body">
+            <p>Workflow: <strong>Receive</strong> (scan arriving sealed bundle QR) &rarr; <strong>Verify Documents &amp; Assign Permanent Case Number</strong> &rarr; <strong>Dispatch</strong> (scan verified bundle QR to Bench Clerk Section).</p>
+            <div class="table-actions" style="margin-top: 10px;">
+                <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($mvStats['incoming_count']) ?>)</a>
+                <a class="btn btn-primary btn-sm" href="/scrutiny/pending.php">Pending Scrutiny (<?= e($scrutStats['pending_scrutiny_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/scrutiny/completed.php">Completed Scrutiny (<?= e($scrutStats['completed_scrutiny_count']) ?>)</a>
                 <a class="btn btn-secondary btn-sm" href="/movement/dispatched.php">Dispatched Files</a>
                 <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
             </div>

@@ -326,6 +326,20 @@ WorkspaceLayout::begin('Case Details: ' . $case['temporary_case_number'], 'cases
                     <?= e($sealDisp) ?>
                 </div>
             </div>
+            <div class="meta-item">
+                <div class="meta-label">Scrutiny Processing Status</div>
+                <div class="meta-value">
+                    <?php
+                    $scrutDisp = match ($bundle['scrutiny_status'] ?? 'NOT_APPLICABLE') {
+                        'VERIFIED'              => 'Verified (Permanent No: ' . (!empty($case['permanent_case_number']) ? (string) $case['permanent_case_number'] : 'Assigned') . ')',
+                        'DISCREPANCY_RECORDED'  => 'Discrepancy Recorded (Under Scrutiny)',
+                        'PENDING_SCRUTINY'      => 'Pending Scrutiny Verification',
+                        default                 => 'Not Applicable (Pre-Scrutiny Stage)',
+                    };
+                    ?>
+                    <?= e($scrutDisp) ?>
+                </div>
+            </div>
         </div>
     </div>
 </section>

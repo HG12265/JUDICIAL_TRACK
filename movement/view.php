@@ -56,8 +56,14 @@ if (!empty($authUser['is_super_admin'])) {
     <div>
         <h1 class="page-title">Movement MV-<?= e($mv['movement_id']) ?> &mdash; <?= e($mv['item_reference']) ?></h1>
         <p class="page-subtitle">
-            Case: <strong class="mono"><?= e($mv['display_case_number']) ?></strong> &middot;
-            Purpose: <?= e($mv['purpose_name']) ?>
+            Case: <strong class="mono"><?= e($mv['display_case_number']) ?></strong>
+            <?php if (!empty($mv['permanent_case_number'])): ?>
+                (Temp: <span class="mono"><?= e($mv['temporary_case_number']) ?></span>)
+            <?php endif; ?>
+            &middot; Purpose: <?= e($mv['purpose_name']) ?>
+            <?php if (($mv['scrutiny_status'] ?? 'NOT_APPLICABLE') !== 'NOT_APPLICABLE'): ?>
+                &middot; Scrutiny: <strong><?= e($mv['scrutiny_status'] === 'VERIFIED' ? 'Verified' : $mv['scrutiny_status']) ?></strong>
+            <?php endif; ?>
         </p>
     </div>
     <div class="table-actions">

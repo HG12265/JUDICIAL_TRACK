@@ -139,6 +139,11 @@ Immutable ledger recording authorised Sealing Section completion confirmations f
 - **Constraints:** `receipt_id` is `UNIQUE` to guarantee at most one sealing completion per receipt stage; composite foreign keys enforce valid `bundle_id`/`case_id` and court-scoped section/work-table hierarchy.
 - **Protection:** `BEFORE UPDATE OR DELETE` trigger (`trg_bundle_sealing_records_immutable`) enforces strict immutability.
 
+### `scrutiny_records`, `scrutiny_document_verifications`, and `scrutiny_discrepancies` (Migration `018_phase09_scrutiny_records.sql`)
+Scrutiny (Sheristadar) verification ledger, immutable per-document physical verification snapshots, and discrepancy tracking (`case_bundles.scrutiny_status` tracks `'NOT_APPLICABLE'`, `'PENDING_SCRUTINY'`, `'DISCREPANCY_RECORDED'`, `'VERIFIED'`).
+- **Constraints:** `uq_scrutiny_one_verified_initial_per_case` prevents duplicate `INITIAL_SCRUTINY` completion per case; `uq_cases_original_court_perm_number_ci` enforces case-insensitive permanent number uniqueness scoped to `original_court_id`.
+- **Protection:** `BEFORE UPDATE OR DELETE` immutability triggers on `scrutiny_records` and `scrutiny_document_verifications`; `BEFORE DELETE` trigger on `scrutiny_discrepancies`.
+
 ### `custody_history`
 Append-only ledger of verified custody events (`INITIAL_REGISTRATION`, `RECEIPT_ACKNOWLEDGED`, `RETURN_VERIFIED`, `STORAGE_ASSIGNED`, `STORAGE_RETRIEVED`, `INTER_COURT_TRANSFER_ACCEPTED`).
 - **Protection:** `BEFORE UPDATE OR DELETE` trigger enforces strict immutability.
