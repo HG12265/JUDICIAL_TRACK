@@ -582,26 +582,55 @@ final class AuthService
         int $windowMinutes
     ): bool {
         $interval = sprintf('%d minutes', $windowMinutes);
+
+        $clearStmt = $pdo->prepare(
+            "SELECT GREATEST(
+                COALESCE((SELECT MAX(occurred_at) FROM login_history WHERE attempted_username = :u1 AND event_outcome = 'SUCCESS'), '-infinity'::timestamptz),
+                COALESCE((
+                    SELECT MAX(a.occurred_at)
+                    FROM audit_logs a
+                    JOIN users u ON u.user_id::text = a.target_record_id
+                    WHERE a.target_table = 'users'
+                      AND a.action_type IN ('ADMIN_PASSWORD_RESET', 'PASSWORD_CHANGED', 'USER_ACTIVATED')
+                      AND u.username = :u2
+                ), '-infinity'::timestamptz)
+             ) AS clear_since"
+        );
+        $clearStmt->execute([':u1' => $username, ':u2' => $username]);
+        $clearSince = (string) ($clearStmt->fetchColumn() ?: '-infinity');
+
         $stmtUser = $pdo->prepare(
             "SELECT COUNT(*) FROM login_history
              WHERE attempted_username = :username
-               AND event_outcome IN ('INVALID_CREDENTIALS', 'ACCOUNT_LOCKED')
-               AND occurred_at >= NOW() - CAST(:win AS INTERVAL)"
+               AND event_outcome = 'INVALID_CREDENTIALS'
+               AND occurred_at >= GREATEST(NOW() - CAST(:win AS INTERVAL), CAST(:clear_since AS TIMESTAMPTZ))"
         );
-        $stmtUser->execute([':username' => $username, ':win' => $interval]);
+        $stmtUser->execute([
+            ':username'    => $username,
+            ':win'         => $interval,
+            ':clear_since' => $clearSince,
+        ]);
         if ((int) $stmtUser->fetchColumn() >= $maxAttempts) {
             return true;
         }
 
         if ($sourceIp !== null) {
             $stmtIp = $pdo->prepare(
-                "SELECT COUNT(*) FROM login_history
-                 WHERE source_ip = CAST(:ip AS INET)
-                   AND event_outcome IN ('INVALID_CREDENTIALS', 'ACCOUNT_LOCKED')
-                   AND occurred_at >= NOW() - CAST(:win AS INTERVAL)"
+                "SELECT COUNT(*) FROM login_history lh
+                 WHERE lh.source_ip = CAST(:ip AS INET)
+                   AND lh.event_outcome = 'INVALID_CREDENTIALS'
+                   AND lh.occurred_at >= NOW() - CAST(:win AS INTERVAL)
+                   AND lh.occurred_at > COALESCE((
+                       SELECT MAX(a.occurred_at)
+                       FROM audit_logs a
+                       JOIN users u ON u.user_id::text = a.target_record_id
+                       WHERE a.target_table = 'users'
+                         AND a.action_type IN ('ADMIN_PASSWORD_RESET', 'PASSWORD_CHANGED', 'USER_ACTIVATED')
+                         AND u.username = lh.attempted_username
+                   ), '-infinity'::timestamptz)"
             );
             $stmtIp->execute([':ip' => $sourceIp, ':win' => $interval]);
-            // Slightly higher threshold per IP to allow shared court workstations without false lockouts
+            // Higher threshold per IP to allow shared court workstations without false lockouts
             if ((int) $stmtIp->fetchColumn() >= ($maxAttempts * 3)) {
                 return true;
             }

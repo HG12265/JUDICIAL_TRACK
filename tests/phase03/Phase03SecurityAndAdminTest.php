@@ -454,13 +454,24 @@ final class Phase03SecurityAndAdminTestRunner
             }
             $this->assertTrue($badAssignBlocked, 'P3-Admin-12: Invalid cross-court role assignment rejected');
 
-            // Password reset forces must_change_password = TRUE and authenticates with new password
+            // Lock synthetic clerk via failed attempts, then verify Administrative Password Reset clears rate limit and allows immediate sign-in
+            for ($ri = 0; $ri < AuthService::getMaxFailedAttempts(); $ri++) {
+                AuthService::authenticate($pdo, 'synth_clerk_' . $suffix, 'BadClerk#' . $ri, '127.0.0.5', 'PHP-Test');
+            }
+            $lockedClerk = AuthService::authenticate($pdo, 'synth_clerk_' . $suffix, $userPwd, '127.0.0.5', 'PHP-Test');
+
             $resetPwd = 'ClerkReset#2026!New';
             UserAdminService::resetUserPassword($pdo, $clerkUserId, $resetPwd, $resetPwd, true, $saUserId, '127.0.0.1');
             $afterReset = UserAdminService::getUser($pdo, $clerkUserId);
+            $reloginAfterReset = AuthService::authenticate($pdo, 'synth_clerk_' . $suffix, $resetPwd, '127.0.0.5', 'PHP-Test');
             $this->assertTrue(
-                $afterReset !== null && (bool) $afterReset['must_change_password'] === true && !isset($afterReset['password_hash']),
-                'P3-Admin-13: Administrative password reset updates hash without exposing password_hash'
+                $lockedClerk['ok'] === false
+                && $afterReset !== null
+                && (bool) $afterReset['must_change_password'] === true
+                && !isset($afterReset['password_hash'])
+                && $reloginAfterReset['ok'] === true
+                && $reloginAfterReset['must_change_password'] === true,
+                'P3-Admin-13: Administrative password reset updates hash cleanly and unlocks rate-limited login immediately'
             );
 
             // Account deactivation immediately blocks login and resolves null session
