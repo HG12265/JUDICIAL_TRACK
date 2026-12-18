@@ -144,6 +144,11 @@ Scrutiny (Sheristadar) verification ledger, immutable per-document physical veri
 - **Constraints:** `uq_scrutiny_one_verified_initial_per_case` prevents duplicate `INITIAL_SCRUTINY` completion per case; `uq_cases_original_court_perm_number_ci` enforces case-insensitive permanent number uniqueness scoped to `original_court_id`.
 - **Protection:** `BEFORE UPDATE OR DELETE` immutability triggers on `scrutiny_records` and `scrutiny_document_verifications`; `BEFORE DELETE` trigger on `scrutiny_discrepancies`.
 
+### `case_bench_assignments` and `temporary_issues` (Migration `019_phase10_bench_clerk_and_temporary_issues.sql`)
+- `case_bench_assignments`: Organisational Bench Clerk responsibility ledger linking active cases (`cases.responsible_bench_section_id`, `responsible_bench_table_id`, `latest_bench_assignment_id`) to their responsible Bench Clerk section and optional physical work table. `uq_case_bench_assignments_one_active_per_case` enforces one active responsibility per case while preserving historical rows via `trg_case_bench_assignments_no_delete`.
+- `temporary_issues`: Lifecycle tracker for temporary physical bundle issues (`OUTBOUND_IN_TRANSIT`, `RECEIVED_AT_DESTINATION`, `RETURN_IN_TRANSIT`, `RETURNED_TO_BENCH_CLERK`) linking `outbound_movement_id`, `outbound_receipt_id`, `return_movement_id`, and `return_receipt_id` to `responsible_bench_section_id`/`responsible_bench_table_id`. `uq_temporary_issues_one_open_per_bundle` prevents overlapping open temporary issues per bundle, and `trg_temporary_issues_no_delete` preserves completed return history.
+- `movements`: Extended with `expected_return_section_id` and `expected_return_table_id` for validated temporary return routing.
+
 ### `custody_history`
 Append-only ledger of verified custody events (`INITIAL_REGISTRATION`, `RECEIPT_ACKNOWLEDGED`, `RETURN_VERIFIED`, `STORAGE_ASSIGNED`, `STORAGE_RETRIEVED`, `INTER_COURT_TRANSFER_ACCEPTED`).
 - **Protection:** `BEFORE UPDATE OR DELETE` trigger enforces strict immutability.

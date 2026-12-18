@@ -15,6 +15,21 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string
 final class WorkflowValidationService
 {
     /**
+     * Strictly enabled workflow routes up through Phase 10.
+     * Copy (Phase 12), Steno (Phase 13), Scrutiny Transfer (Phase 14),
+     * Miscellaneous (Phase 15), and Record/Store archival routes remain gated.
+     *
+     * @var array<int, string>
+     */
+    public const IMPLEMENTED_RULE_CODES = [
+        'CF_TO_SEALING',
+        'SEALING_TO_SCRUTINY',
+        'SCRUTINY_TO_BENCH',
+        'BENCH_TO_COURTHALL',
+        'COURTHALL_TO_BENCH',
+    ];
+
+    /**
      * Build permitted internal destination options (courts, sections, work tables) and prefill
      * defaults for an operational actor dispatching a scanned CASE_BUNDLE or DOCUMENT.
      *
@@ -25,6 +40,7 @@ final class WorkflowValidationService
      *     internal_blocked_reason: ?string,
      *     prefill_court_id: ?int,
      *     prefill_section_id: ?int,
+     *     prefill_table_id: ?int,
      *     courts: array<int, array<string, mixed>>,
      *     sections: array<int, array<string, mixed>>,
      *     tables: array<int, array<string, mixed>>
@@ -33,25 +49,31 @@ final class WorkflowValidationService
     public static function getDispatchDestinationOptions(PDO $pdo, array $actor, array $item): array
     {
         $srcTypeCode = (string) ($actor['section_type_code'] ?? '');
+        $entityKind = (string) ($item['entity_kind'] ?? 'CASE_BUNDLE');
         $caseCourtId = (int) $item['original_court_id'];
         $intendedSealingId = !empty($item['intended_sealing_section_id']) ? (int) $item['intended_sealing_section_id'] : null;
 
-        // Enforce Phase 08 Sealing checkpoint and future Phase 09 Scrutiny checkpoint
+        $blocked = static function (string $reason): array {
+            return [
+                'internal_allowed'        => false,
+                'internal_blocked_reason' => $reason,
+                'prefill_court_id'        => null,
+                'prefill_section_id'      => null,
+                'prefill_table_id'        => null,
+                'courts'                  => [],
+                'sections'                => [],
+                'tables'                  => [],
+            ];
+        };
+
+        // Enforce Phase 08 Sealing, Phase 09 Scrutiny, and Phase 10 Bench Clerk / Court Hall checkpoints
         if ($srcTypeCode === 'SEALING') {
             if (!class_exists('SealingService', false)) {
                 require_once __DIR__ . '/SealingService.php';
             }
             $sealChk = SealingService::checkBundleSealedForActor($pdo, $actor, $item);
             if (!$sealChk['sealed']) {
-                return [
-                    'internal_allowed'        => false,
-                    'internal_blocked_reason' => $sealChk['reason'],
-                    'prefill_court_id'        => null,
-                    'prefill_section_id'      => null,
-                    'courts'                  => [],
-                    'sections'                => [],
-                    'tables'                  => [],
-                ];
+                return $blocked($sealChk['reason']);
             }
         }
 
@@ -61,19 +83,53 @@ final class WorkflowValidationService
             }
             $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
             if (!$scrutChk['verified']) {
-                return [
-                    'internal_allowed'        => false,
-                    'internal_blocked_reason' => $scrutChk['reason'],
-                    'prefill_court_id'        => null,
-                    'prefill_section_id'      => null,
-                    'courts'                  => [],
-                    'sections'                => [],
-                    'tables'                  => [],
-                ];
+                return $blocked($scrutChk['reason']);
             }
         }
 
-        // Load active workflow rules originating from the actor's section type (excluding inter-court Scrutiny transfer until Phase 10)
+        if ($srcTypeCode === 'BENCH_CLERK') {
+            if ($entityKind !== 'CASE_BUNDLE') {
+                return $blocked('Individual document section routing is not enabled until Copy Section processing in Phase 12. Use Other only if authorised externally.');
+            }
+            if (!class_exists('BenchClerkService', false)) {
+                require_once __DIR__ . '/BenchClerkService.php';
+            }
+            $benchChk = BenchClerkService::checkBundleEligibleForBenchDispatch($pdo, $actor, $item);
+            if (!$benchChk['eligible']) {
+                return $blocked($benchChk['reason']);
+            }
+        }
+
+        $targetBenchSectionId = null;
+        $targetBenchTableId = null;
+        if ($srcTypeCode === 'COURT_HALL') {
+            if ($entityKind !== 'CASE_BUNDLE') {
+                return $blocked('Only physical case bundles temporarily issued to a Court Hall can be returned to the concerned Bench Clerk.');
+            }
+            $respSecId = !empty($item['responsible_bench_section_id']) ? (int) $item['responsible_bench_section_id'] : 0;
+            $respTblId = !empty($item['responsible_bench_table_id']) ? (int) $item['responsible_bench_table_id'] : null;
+            $tiStmt = $pdo->prepare(
+                "SELECT ti.responsible_bench_section_id, ti.responsible_bench_table_id, ti.issue_status
+                 FROM temporary_issues ti
+                 WHERE ti.bundle_id = :bid AND ti.issue_status <> 'RETURNED_TO_BENCH_CLERK'
+                 LIMIT 1"
+            );
+            $tiStmt->execute([':bid' => (int) ($item['bundle_id'] ?? 0)]);
+            $openTi = $tiStmt->fetch();
+            if ($openTi !== false) {
+                $targetBenchSectionId = (int) $openTi['responsible_bench_section_id'];
+                $targetBenchTableId = $openTi['responsible_bench_table_id'] !== null ? (int) $openTi['responsible_bench_table_id'] : null;
+            } elseif ($respSecId > 0) {
+                $targetBenchSectionId = $respSecId;
+                $targetBenchTableId = $respTblId;
+            } else {
+                return $blocked('Cannot determine the concerned Bench Clerk return destination: no active Bench Clerk responsibility is assigned to this case.');
+            }
+        }
+
+        $ruleListSql = "'" . implode("','", self::IMPLEMENTED_RULE_CODES) . "'";
+
+        // Load active implemented workflow rules originating from the actor's section type
         $ruleStmt = $pdo->prepare(
             "SELECT wr.rule_code, wr.destination_section_type_id, wr.purpose_id,
                     wr.requires_same_court, wr.requires_authorisation_ref,
@@ -83,21 +139,13 @@ final class WorkflowValidationService
              JOIN section_types dst ON dst.section_type_id = wr.destination_section_type_id
              WHERE src.type_code = :src_code
                AND wr.is_active = TRUE
-               AND wr.rule_code <> 'SCRUTINY_TRANSFER'"
+               AND wr.rule_code IN ($ruleListSql)"
         );
         $ruleStmt->execute([':src_code' => $srcTypeCode]);
         $rules = $ruleStmt->fetchAll();
 
         if (count($rules) === 0) {
-            return [
-                'internal_allowed'        => false,
-                'internal_blocked_reason' => 'No active internal dispatch workflow rule applies from ' . $actor['section_name'] . ' at this stage. Use Other destination if sending externally.',
-                'prefill_court_id'        => null,
-                'prefill_section_id'      => null,
-                'courts'                  => [],
-                'sections'                => [],
-                'tables'                  => [],
-            ];
+            return $blocked('No active internal workflow dispatch route is currently enabled from ' . $actor['section_name'] . '. Use Other only when an exceptional destination is authorised.');
         }
 
         $allowedDestTypeIds = array_values(array_unique(array_map(
@@ -134,6 +182,9 @@ final class WorkflowValidationService
         if ($srcTypeCode === 'COMMON_FILING' && $intendedSealingId !== null) {
             $secSql .= ' AND s.section_id = :seal_id';
             $secParams[':seal_id'] = $intendedSealingId;
+        } elseif ($srcTypeCode === 'COURT_HALL' && $targetBenchSectionId !== null) {
+            $secSql .= ' AND s.section_id = :bench_ret_id';
+            $secParams[':bench_ret_id'] = $targetBenchSectionId;
         }
         $secSql .= ' ORDER BY s.section_name ASC';
         $secStmt = $pdo->prepare($secSql);
@@ -143,20 +194,35 @@ final class WorkflowValidationService
         $tables = [];
         if (count($sections) > 0) {
             $secIds = implode(',', array_map(static fn (array $s): int => (int) $s['section_id'], $sections));
-            $tables = $pdo->query(
-                "SELECT table_id, section_id, court_id, table_code, table_name
-                 FROM section_tables
-                 WHERE is_active = TRUE AND section_id IN ($secIds)
-                 ORDER BY table_name ASC"
-            )->fetchAll();
+            $tblSql = "SELECT table_id, section_id, court_id, table_code, table_name
+                       FROM section_tables
+                       WHERE is_active = TRUE AND section_id IN ($secIds)";
+            $tblParams = [];
+            if ($srcTypeCode === 'COURT_HALL' && $targetBenchTableId !== null) {
+                $tblSql .= ' AND table_id = :bench_ret_tid';
+                $tblParams[':bench_ret_tid'] = $targetBenchTableId;
+            }
+            $tblSql .= ' ORDER BY table_name ASC';
+            $tblStmt = $pdo->prepare($tblSql);
+            $tblStmt->execute($tblParams);
+            $tables = $tblStmt->fetchAll();
         }
 
         $prefillCourtId = count($courts) === 1 ? (int) $courts[0]['court_id'] : null;
         $prefillSectionId = null;
+        $prefillTableId = null;
         if ($srcTypeCode === 'COMMON_FILING' && $intendedSealingId !== null) {
             foreach ($sections as $s) {
                 if ((int) $s['section_id'] === $intendedSealingId) {
                     $prefillSectionId = $intendedSealingId;
+                    break;
+                }
+            }
+        } elseif ($srcTypeCode === 'COURT_HALL' && $targetBenchSectionId !== null) {
+            foreach ($sections as $s) {
+                if ((int) $s['section_id'] === $targetBenchSectionId) {
+                    $prefillSectionId = $targetBenchSectionId;
+                    $prefillTableId = $targetBenchTableId;
                     break;
                 }
             }
@@ -168,13 +234,16 @@ final class WorkflowValidationService
             'internal_allowed'        => count($courts) > 0 && count($sections) > 0,
             'internal_blocked_reason' => count($sections) === 0
                 ? match ($srcTypeCode) {
-                    'SEALING'  => 'No active Scrutiny (Sheristadar) Section is configured for this court. Configure an active Scrutiny Section before dispatching sealed bundles.',
-                    'SCRUTINY' => 'No active Bench Clerk Section is configured for this court. Configure an active Bench Clerk Section before dispatching verified bundles.',
-                    default    => 'No active authorised destination section is configured for this court route.',
+                    'SEALING'     => 'No active Scrutiny (Sheristadar) Section is configured for this court. Configure an active Scrutiny Section before dispatching sealed bundles.',
+                    'SCRUTINY'    => 'No active Bench Clerk Section is configured for this court. Configure an active Bench Clerk Section before dispatching verified bundles.',
+                    'BENCH_CLERK' => 'No active Court Hall Section is configured for this court. Configure an active Court Hall Section before issuing bundles temporarily.',
+                    'COURT_HALL'  => 'The concerned Bench Clerk Section for this case is inactive or missing.',
+                    default       => 'No active authorised destination section is configured for this court route.',
                 }
                 : null,
             'prefill_court_id'        => $prefillCourtId,
             'prefill_section_id'      => $prefillSectionId,
+            'prefill_table_id'        => $prefillTableId,
             'courts'                  => $courts,
             'sections'                => $sections,
             'tables'                  => $tables,
@@ -206,6 +275,7 @@ final class WorkflowValidationService
     public static function validateDispatchDestination(PDO $pdo, array $actor, array $item, array $input): array
     {
         $srcTypeCode = (string) ($actor['section_type_code'] ?? '');
+        $entityKind = (string) ($item['entity_kind'] ?? 'CASE_BUNDLE');
         if ($srcTypeCode === 'SEALING') {
             if (!class_exists('SealingService', false)) {
                 require_once __DIR__ . '/SealingService.php';
@@ -222,6 +292,15 @@ final class WorkflowValidationService
             $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
             if (!$scrutChk['verified']) {
                 throw new RuntimeException($scrutChk['reason']);
+            }
+        }
+        if ($srcTypeCode === 'BENCH_CLERK' && $entityKind === 'CASE_BUNDLE') {
+            if (!class_exists('BenchClerkService', false)) {
+                require_once __DIR__ . '/BenchClerkService.php';
+            }
+            $benchChk = BenchClerkService::checkBundleEligibleForBenchDispatch($pdo, $actor, $item);
+            if (!$benchChk['eligible']) {
+                throw new RuntimeException($benchChk['reason']);
             }
         }
 
@@ -254,6 +333,12 @@ final class WorkflowValidationService
         // INTERNAL destination validation
         if ($srcTypeCode === 'SCRUTINY' && empty($item['permanent_case_number'])) {
             throw new RuntimeException('Scrutiny Section cannot forward internally until permanent case number verification is completed.');
+        }
+        if ($srcTypeCode === 'BENCH_CLERK' && $entityKind !== 'CASE_BUNDLE') {
+            throw new RuntimeException('Individual document section routing is not enabled in Phase 10.');
+        }
+        if ($srcTypeCode === 'COURT_HALL' && $entityKind !== 'CASE_BUNDLE') {
+            throw new RuntimeException('Only physical case bundles can be returned from Court Hall.');
         }
 
         $courtId = Validator::validatePositiveInt($input['destination_court_id'] ?? null, 'Destination Court');
@@ -311,7 +396,8 @@ final class WorkflowValidationService
             $tableLabel = ' / ' . (string) $tblRow['table_name'];
         }
 
-        // Enforce workflow_rules strictly on source & destination section types
+        // Enforce workflow_rules strictly on active implemented routes only
+        $ruleListSql = "'" . implode("','", self::IMPLEMENTED_RULE_CODES) . "'";
         $ruleStmt = $pdo->prepare(
             "SELECT wr.rule_code, wr.purpose_id, wr.requires_same_court
              FROM workflow_rules wr
@@ -319,7 +405,7 @@ final class WorkflowValidationService
              WHERE src.type_code = :src_code
                AND wr.destination_section_type_id = :dst_tid
                AND wr.is_active = TRUE
-               AND wr.rule_code <> 'SCRUTINY_TRANSFER'
+               AND wr.rule_code IN ($ruleListSql)
              LIMIT 1"
         );
         $ruleStmt->execute([
@@ -342,14 +428,50 @@ final class WorkflowValidationService
             throw new RuntimeException('Cross-court dispatch is prohibited for this workflow route.');
         }
 
+        $expectedReturnSectionId = null;
+        $expectedReturnTableId = null;
+        if ($srcTypeCode === 'BENCH_CLERK') {
+            $expectedReturnSectionId = (int) $actor['section_id'];
+            $expectedReturnTableId = $actor['role_code'] === 'TABLE_STAFF' ? (int) $actor['table_id'] : null;
+        } elseif ($srcTypeCode === 'COURT_HALL') {
+            $tiStmt = $pdo->prepare(
+                "SELECT responsible_bench_section_id, responsible_bench_table_id
+                 FROM temporary_issues
+                 WHERE bundle_id = :bid AND issue_status <> 'RETURNED_TO_BENCH_CLERK'
+                 LIMIT 1"
+            );
+            $tiStmt->execute([':bid' => (int) ($item['bundle_id'] ?? 0)]);
+            $openTi = $tiStmt->fetch();
+            $reqSecId = $openTi !== false
+                ? (int) $openTi['responsible_bench_section_id']
+                : (!empty($item['responsible_bench_section_id']) ? (int) $item['responsible_bench_section_id'] : 0);
+            $reqTblId = $openTi !== false
+                ? ($openTi['responsible_bench_table_id'] !== null ? (int) $openTi['responsible_bench_table_id'] : null)
+                : (!empty($item['responsible_bench_table_id']) ? (int) $item['responsible_bench_table_id'] : null);
+
+            if ($reqSecId <= 0) {
+                throw new RuntimeException('Return denied: concerned responsible Bench Clerk section could not be determined.');
+            }
+            if ($sectionId !== $reqSecId) {
+                throw new RuntimeException('Return denied: bundle can only be returned to the concerned responsible Bench Clerk section.');
+            }
+            if ($reqTblId !== null && $tableId !== $reqTblId) {
+                throw new RuntimeException('Return denied: bundle must be addressed back to the concerned responsible Bench Clerk physical work table.');
+            }
+        }
+
         return [
-            'destination_type'       => 'INTERNAL',
-            'purpose_id'             => (int) $rule['purpose_id'],
-            'destination_court_id'   => $courtId,
-            'destination_section_id' => $sectionId,
-            'destination_table_id'   => $tableId,
-            'other_destination_text' => null,
-            'destination_label'      => (string) $courtRow['court_name'] . ' — ' . (string) $secRow['section_name'] . $tableLabel,
+            'destination_type'           => 'INTERNAL',
+            'destination_type_code'      => (string) $secRow['type_code'],
+            'rule_code'                  => (string) $rule['rule_code'],
+            'purpose_id'                 => (int) $rule['purpose_id'],
+            'destination_court_id'       => $courtId,
+            'destination_section_id'     => $sectionId,
+            'destination_table_id'       => $tableId,
+            'other_destination_text'     => null,
+            'expected_return_section_id' => $expectedReturnSectionId,
+            'expected_return_table_id'   => $expectedReturnTableId,
+            'destination_label'          => (string) $courtRow['court_name'] . ' — ' . (string) $secRow['section_name'] . $tableLabel,
         ];
     }
 }

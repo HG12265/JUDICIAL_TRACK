@@ -61,7 +61,7 @@
         sel.appendChild(opt);
     }
 
-    function populateTables(sectionId) {
+    function populateTables(sectionId, prefillTableId) {
         if (!tableSelect || !destOptionsData) {
             return;
         }
@@ -73,12 +73,15 @@
             var opt = document.createElement('option');
             opt.value = String(t.table_id);
             opt.textContent = t.table_name + ' (' + t.table_code + ')';
+            if (prefillTableId && String(t.table_id) === String(prefillTableId)) {
+                opt.selected = true;
+            }
             tableSelect.appendChild(opt);
         });
         tableSelect.disabled = !sectionId || tables.length === 0;
     }
 
-    function populateSections(courtId, prefillSectionId) {
+    function populateSections(courtId, prefillSectionId, prefillTableId) {
         if (!sectionSelect || !destOptionsData) {
             return;
         }
@@ -96,7 +99,7 @@
             sectionSelect.appendChild(opt);
         });
         sectionSelect.disabled = !courtId || sections.length === 0;
-        populateTables(sectionSelect.value);
+        populateTables(sectionSelect.value, prefillTableId);
     }
 
     function populateDestinations(options) {
@@ -150,7 +153,7 @@
             courtSelect.appendChild(opt);
         });
         courtSelect.disabled = false;
-        populateSections(courtSelect.value, options.prefill_section_id);
+        populateSections(courtSelect.value, options.prefill_section_id, options.prefill_table_id);
         syncDestinationMode();
     }
 
@@ -274,6 +277,9 @@
                     }
                     if (item.scrutiny_status_label && item.scrutiny_status !== 'NOT_APPLICABLE') {
                         addMetaRow('Scrutiny Status', item.scrutiny_status_label + (item.scrutiny_verified_by_name ? ' by ' + item.scrutiny_verified_by_name : ''));
+                    }
+                    if (item.responsible_bench_label) {
+                        addMetaRow('Responsible Bench Clerk', item.responsible_bench_label);
                     }
                 } else {
                     addMetaRow('Document Reference', item.document_reference || '—');

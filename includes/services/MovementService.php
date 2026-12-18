@@ -70,7 +70,8 @@ final class MovementService
             if ($kind === 'CASE_BUNDLE') {
                 $bStmt = $pdo->prepare(
                     "SELECT cb.*, c.original_court_id, c.current_court_id, c.intended_sealing_section_id,
-                            c.temporary_case_number, c.permanent_case_number
+                            c.temporary_case_number, c.permanent_case_number,
+                            c.responsible_bench_section_id, c.responsible_bench_table_id
                      FROM case_bundles cb
                      JOIN cases c ON c.case_id = cb.case_id
                      WHERE cb.tracked_entity_id = :teid
@@ -185,13 +186,13 @@ final class MovementService
                     source_court_id, source_section_id, source_table_id,
                     dispatching_staff_id, dispatched_by_user_id, dispatched_at,
                     destination_type, destination_court_id, destination_section_id, destination_table_id,
-                    other_destination_text, dispatch_remarks
+                    other_destination_text, expected_return_section_id, expected_return_table_id, dispatch_remarks
                  ) VALUES (
                     :teid, :pid, :mstatus,
                     :scid, :ssid, :stid,
                     :dstaff, :duser, NOW(),
                     :dtype, :dcid, :dsid, :dtid,
-                    :otext, :rem
+                    :otext, :retsec, :rettbl, :rem
                  )
                  RETURNING movement_id, dispatched_at"
             );
@@ -208,10 +209,20 @@ final class MovementService
             $insMv->bindValue(':dsid', $dest['destination_section_id'], $dest['destination_section_id'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
             $insMv->bindValue(':dtid', $dest['destination_table_id'], $dest['destination_table_id'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
             $insMv->bindValue(':otext', $dest['other_destination_text'], $dest['other_destination_text'] === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+            $insMv->bindValue(':retsec', $dest['expected_return_section_id'] ?? null, empty($dest['expected_return_section_id']) ? PDO::PARAM_NULL : PDO::PARAM_INT);
+            $insMv->bindValue(':rettbl', $dest['expected_return_table_id'] ?? null, empty($dest['expected_return_table_id']) ? PDO::PARAM_NULL : PDO::PARAM_INT);
             $insMv->bindValue(':rem', $remarks === '' ? null : $remarks, $remarks === '' ? PDO::PARAM_NULL : PDO::PARAM_STR);
             $insMv->execute();
             $mvRow = $insMv->fetch();
             $movementId = (int) $mvRow['movement_id'];
+
+            if ($kind === 'CASE_BUNDLE' && $dest['destination_type'] === 'INTERNAL') {
+                if (($actor['section_type_code'] ?? '') === 'BENCH_CLERK') {
+                    BenchClerkService::recordTemporaryIssueOnDispatchInTx($pdo, $actor, $item, $dest, $movementId, $remarks, $ip);
+                } elseif (($actor['section_type_code'] ?? '') === 'COURT_HALL') {
+                    BenchClerkService::handleTemporaryReturnDispatchInTx($pdo, $actor, $item, $dest, $movementId, $ip);
+                }
+            }
 
             // Update ONLY current_movement_status (preserve verified custody location & last_verified_at!)
             if ($kind === 'CASE_BUNDLE') {
@@ -379,6 +390,7 @@ final class MovementService
         $actor = CustodyService::assertOperationalActor($pdo, $authUser, 'MOVEMENT_RECEIVE');
         $token = QrScannerService::normalizeAndValidateToken((string) ($input['qr_token'] ?? ''));
         $notes = Validator::cleanString((string) ($input['condition_notes'] ?? ''), 1000);
+        $denialAudit = null;
 
         $pdo->beginTransaction();
         try {
@@ -412,17 +424,12 @@ final class MovementService
                 throw new RuntimeException('No dispatch movement exists for this scanned QR item.');
             }
             if ((string) $mv['movement_status_code'] === 'RECEIVED' || (string) $mv['movement_status_code'] === 'RETURNED') {
-                AuditService::log(
-                    $pdo,
-                    $actor['user_id'],
-                    'DISPATCH_RECEIPT',
-                    'DUPLICATE_RECEIPT_REJECTED',
-                    'movements',
-                    (string) $mv['movement_id'],
-                    null,
-                    ['scope' => $actor['scope_label'], 'reason' => 'ALREADY_RECEIVED', 'result' => 'DENIED'],
-                    $ip
-                );
+                $denialAudit = [
+                    'action' => 'DUPLICATE_RECEIPT_REJECTED',
+                    'table'  => 'movements',
+                    'id'     => (string) $mv['movement_id'],
+                    'after'  => ['scope' => $actor['scope_label'], 'reason' => 'ALREADY_RECEIVED', 'result' => 'DENIED'],
+                ];
                 throw new RuntimeException('This movement has already been acknowledged as received.');
             }
             if ((string) $mv['movement_status_code'] === 'CANCELLED') {
@@ -433,24 +440,31 @@ final class MovementService
             }
 
             if (!CustodyService::isMovementAddressedToActor($actor, $mv)) {
-                AuditService::log(
-                    $pdo,
-                    $actor['user_id'],
-                    'DISPATCH_RECEIPT',
-                    'UNAUTHORISED_MOVEMENT_DENIED',
-                    'movements',
-                    (string) $mv['movement_id'],
-                    null,
-                    [
+                $isBenchReturnDenial = false;
+                if (($actor['section_type_code'] ?? '') === 'BENCH_CLERK' && $kind === 'CASE_BUNDLE') {
+                    $tiChk = $pdo->prepare(
+                        "SELECT 1 FROM temporary_issues WHERE return_movement_id = :mid AND issue_status = 'RETURN_IN_TRANSIT' LIMIT 1"
+                    );
+                    $tiChk->execute([':mid' => (int) $mv['movement_id']]);
+                    $isBenchReturnDenial = $tiChk->fetchColumn() !== false;
+                }
+                $denialAudit = [
+                    'action' => $isBenchReturnDenial ? 'UNAUTHORISED_RETURN_REJECTED' : 'UNAUTHORISED_MOVEMENT_DENIED',
+                    'table'  => 'movements',
+                    'id'     => (string) $mv['movement_id'],
+                    'after'  => [
                         'scope'          => $actor['scope_label'],
                         'dest_court_id'  => $mv['destination_court_id'],
                         'dest_section_id'=> $mv['destination_section_id'],
                         'dest_table_id'  => $mv['destination_table_id'],
                         'result'         => 'DENIED',
                     ],
-                    $ip
+                ];
+                throw new RuntimeException(
+                    $isBenchReturnDenial
+                        ? 'Return receipt denied: this temporary return is addressed to a different Bench Clerk Section or physical work table.'
+                        : 'Receipt denied: this movement is addressed to a different court, section, or work table.'
                 );
-                throw new RuntimeException('Receipt denied: this movement is addressed to a different court, section, or work table.');
             }
 
             $movementId = (int) $mv['movement_id'];
@@ -486,15 +500,16 @@ final class MovementService
                     custody_court_id, custody_section_id, custody_table_id,
                     custodian_staff_id, verified_by_user_id, verified_at, notes
                  ) VALUES (
-                    :teid, :mid, :rid, 'RECEIPT_ACKNOWLEDGED',
+                    :teid, :mid, :rid, :evtype,
                     :ccid, :csid, :ctid,
                     :cstaff, :vby, NOW(), :notes
                  )"
             );
-            $insertCustody = function (int $targetTeId, string $note) use ($custIns, $movementId, $receiptId, $actor): void {
+            $insertCustody = function (int $targetTeId, string $note, string $eventType = 'RECEIPT_ACKNOWLEDGED') use ($custIns, $movementId, $receiptId, $actor): void {
                 $custIns->bindValue(':teid', $targetTeId, PDO::PARAM_INT);
                 $custIns->bindValue(':mid', $movementId, PDO::PARAM_INT);
                 $custIns->bindValue(':rid', $receiptId, PDO::PARAM_INT);
+                $custIns->bindValue(':evtype', $eventType, PDO::PARAM_STR);
                 $custIns->bindValue(':ccid', $actor['court_id'], $actor['court_id'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
                 $custIns->bindValue(':csid', $actor['section_id'], PDO::PARAM_INT);
                 $custIns->bindValue(':ctid', $actor['table_id'], $actor['table_id'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
@@ -507,7 +522,8 @@ final class MovementService
             if ($kind === 'CASE_BUNDLE') {
                 $bStmt = $pdo->prepare(
                     'SELECT cb.bundle_id, cb.case_id, cb.bundle_reference_number, cb.scrutiny_status,
-                            c.temporary_case_number, c.permanent_case_number, c.case_status_code
+                            c.temporary_case_number, c.permanent_case_number, c.case_status_code,
+                            c.responsible_bench_section_id, c.responsible_bench_table_id
                      FROM case_bundles cb
                      JOIN cases c ON c.case_id = cb.case_id
                      WHERE cb.tracked_entity_id = :teid
@@ -521,6 +537,15 @@ final class MovementService
 
                 $isSealingReceiver = ($actor['section_type_code'] ?? '') === 'SEALING';
                 $isScrutinyReceiver = ($actor['section_type_code'] ?? '') === 'SCRUTINY';
+                $isBenchReceiver = ($actor['section_type_code'] ?? '') === 'BENCH_CLERK';
+                $isCourtHallReceiver = ($actor['section_type_code'] ?? '') === 'COURT_HALL';
+                $benchReceiptInfo = ['is_return' => false];
+
+                if ($isBenchReceiver) {
+                    $benchReceiptInfo = BenchClerkService::handleBenchClerkBundleReceiptInTx($pdo, $actor, $bRow, $mv, $receiptId, $ip);
+                } elseif ($isCourtHallReceiver) {
+                    BenchClerkService::handleTemporaryDestinationReceiptInTx($pdo, $actor, $bRow, $movementId, $receiptId, $ip);
+                }
                 if ($isSealingReceiver) {
                     $updB = $pdo->prepare(
                         "UPDATE case_bundles
@@ -574,7 +599,8 @@ final class MovementService
                     ]);
                 }
 
-                $insertCustody($teId, 'Bundle receipt acknowledged via QR scan at ' . $actor['scope_label'] . ($notes !== '' ? ' (' . $notes . ')' : ''));
+                $custodyEventType = !empty($benchReceiptInfo['is_return']) ? 'RETURN_VERIFIED' : 'RECEIPT_ACKNOWLEDGED';
+                $insertCustody($teId, 'Bundle receipt acknowledged via QR scan at ' . $actor['scope_label'] . ($notes !== '' ? ' (' . $notes . ')' : ''), $custodyEventType);
 
                 // Update ONLY physically present documents captured in movement_bundle_documents snapshot
                 $snapStmt = $pdo->prepare(
@@ -712,6 +738,19 @@ final class MovementService
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
+            }
+            if ($denialAudit !== null) {
+                AuditService::log(
+                    $pdo,
+                    $actor['user_id'],
+                    'DISPATCH_RECEIPT',
+                    $denialAudit['action'],
+                    $denialAudit['table'],
+                    $denialAudit['id'],
+                    null,
+                    $denialAudit['after'],
+                    $ip
+                );
             }
             throw $e;
         }

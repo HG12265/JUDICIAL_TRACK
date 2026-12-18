@@ -69,6 +69,12 @@ if (!empty($authUser['is_super_admin'])) {
     <div class="table-actions">
         <?php if ($ctx['role_code'] === 'COMMON_FILING_STAFF'): ?>
             <a class="btn btn-secondary btn-sm" href="/filing/cases/view.php?id=<?= e($mv['case_id']) ?>">View Case Details</a>
+        <?php elseif (!empty($mv['permanent_case_number']) && (
+            !empty($authUser['is_super_admin'])
+            || $ctx['role_code'] === 'COURT_ADMIN'
+            || ($authUser['active_assignment']['section_type_code'] ?? '') === 'BENCH_CLERK'
+        )): ?>
+            <a class="btn btn-secondary btn-sm" href="/bench/view.php?id=<?= e($mv['case_id']) ?>">View Case Details</a>
         <?php endif; ?>
         <a class="btn btn-secondary btn-sm" href="/movement/history.php">&larr; Movement History</a>
     </div>

@@ -18,6 +18,7 @@ require_once __DIR__ . '/CustodyService.php';
 require_once __DIR__ . '/WorkflowValidationService.php';
 require_once __DIR__ . '/SealingService.php';
 require_once __DIR__ . '/ScrutinyService.php';
+require_once __DIR__ . '/BenchClerkService.php';
 
 final class QrScannerService
 {
@@ -219,6 +220,28 @@ final class QrScannerService
                     );
                     throw new RuntimeException($scrutChk['reason']);
                 }
+            } elseif (($actor['section_type_code'] ?? '') === 'BENCH_CLERK' && $kind === 'CASE_BUNDLE') {
+                $benchChk = BenchClerkService::checkBundleEligibleForBenchDispatch($pdo, $actor, $item);
+                if (!$benchChk['eligible']) {
+                    AuditService::log(
+                        $pdo,
+                        (int) $authUser['user_id'],
+                        'DISPATCH_RECEIPT',
+                        'BENCH_CLERK_ACCESS_DENIED',
+                        'tracked_entities',
+                        (string) $teId,
+                        null,
+                        [
+                            'scope'       => $actor['scope_label'],
+                            'mode'        => 'dispatch',
+                            'entity_kind' => $kind,
+                            'reason'      => $benchChk['reason'],
+                            'result'      => 'DENIED',
+                        ],
+                        $ip
+                    );
+                    throw new RuntimeException($benchChk['reason']);
+                }
             }
 
             $destOptions = WorkflowValidationService::getDispatchDestinationOptions($pdo, $actor, $item);
@@ -245,6 +268,28 @@ final class QrScannerService
                         ? 'No active IN TRANSIT dispatch exists to acknowledge for this QR code.'
                         : 'This incoming dispatch is not addressed to your authorised court, section, or physical work table.'
                 );
+            }
+            if (($actor['section_type_code'] ?? '') === 'BENCH_CLERK' && $kind === 'CASE_BUNDLE') {
+                $bRecChk = BenchClerkService::validateBenchClerkReceiptEligibility($pdo, $actor, $item, $activeMv);
+                if (!$bRecChk['ok']) {
+                    AuditService::log(
+                        $pdo,
+                        (int) $authUser['user_id'],
+                        'DISPATCH_RECEIPT',
+                        $bRecChk['is_return'] ? 'UNAUTHORISED_RETURN_REJECTED' : 'BENCH_CLERK_ACCESS_DENIED',
+                        'tracked_entities',
+                        (string) $teId,
+                        null,
+                        [
+                            'scope'  => $actor['scope_label'],
+                            'mode'   => 'receive',
+                            'reason' => $bRecChk['reason'],
+                            'result' => 'DENIED',
+                        ],
+                        $ip
+                    );
+                    throw new RuntimeException($bRecChk['reason']);
+                }
             }
             $destOptions = null;
         } else {
@@ -308,6 +353,8 @@ final class QrScannerService
             $stmt = $pdo->prepare(
                 "SELECT c.case_id, c.temporary_case_number, c.permanent_case_number, c.case_type, c.case_title,
                         c.original_court_id, c.current_court_id, c.intended_sealing_section_id, c.registered_section_id,
+                        c.responsible_bench_section_id, c.responsible_bench_table_id,
+                        bsec.section_name AS responsible_bench_section_name, btbl.table_name AS responsible_bench_table_name,
                         rc.court_name AS responsible_court_name, rc.court_code AS responsible_court_code,
                         seal.section_name AS intended_sealing_name,
                         cb.bundle_id, cb.tracked_entity_id, cb.tracked_entity_id AS bundle_tracked_entity_id,
@@ -324,6 +371,8 @@ final class QrScannerService
                  FROM case_bundles cb
                  JOIN cases c ON c.case_id = cb.case_id
                  JOIN courts rc ON rc.court_id = cb.responsible_court_id
+                 LEFT JOIN sections bsec ON bsec.section_id = c.responsible_bench_section_id
+                 LEFT JOIN section_tables btbl ON btbl.table_id = c.responsible_bench_table_id
                  LEFT JOIN sections seal ON seal.section_id = c.intended_sealing_section_id
                  LEFT JOIN bundle_sealing_records bsr ON bsr.sealing_record_id = cb.latest_sealing_record_id
                  LEFT JOIN staff seal_st ON seal_st.staff_id = bsr.sealed_by_staff_id
@@ -360,6 +409,9 @@ final class QrScannerService
                 'PENDING_SCRUTINY'     => 'Pending Scrutiny',
                 default                => 'Not Applicable',
             };
+            $row['responsible_bench_label'] = !empty($row['responsible_bench_section_name'])
+                ? self::buildLocationLabel((string) $row['responsible_court_name'], (string) $row['responsible_bench_section_name'], $row['responsible_bench_table_name'] ?? null)
+                : null;
             return $row;
         }
 

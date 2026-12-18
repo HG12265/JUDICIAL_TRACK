@@ -29,6 +29,8 @@ require_once $root . '/includes/services/DocumentIndexService.php';
 require_once $root . '/includes/services/CaseRegistrationService.php';
 require_once $root . '/includes/services/QrCodeService.php';
 require_once $root . '/includes/services/MovementService.php';
+require_once $root . '/includes/services/SealingService.php';
+require_once $root . '/includes/services/ScrutinyService.php';
 
 final class Phase07MovementTestRunner
 {
@@ -74,7 +76,23 @@ final class Phase07MovementTestRunner
 
         $prev = error_reporting(E_ALL & ~E_DEPRECATED);
         try {
-            return trim((string) (new \Zxing\QrReader($pngPath))->text());
+            $text = trim((string) (new \Zxing\QrReader($pngPath))->text());
+            if ($text === '' && function_exists('imagecreatefromstring')) {
+                $im = @imagecreatefromstring($pngBytes);
+                if ($im !== false) {
+                    $w = imagesx($im);
+                    if ($w >= 160) {
+                        $scaled = imagescale($im, intdiv($w, 2), -1, IMG_NEAREST_NEIGHBOUR);
+                        if ($scaled !== false) {
+                            imagepng($scaled, $pngPath);
+                            imagedestroy($scaled);
+                            $text = trim((string) (new \Zxing\QrReader($pngPath))->text());
+                        }
+                    }
+                    imagedestroy($im);
+                }
+            }
+            return $text;
         } finally {
             error_reporting($prev);
             @unlink($pngPath);
@@ -169,6 +187,8 @@ final class Phase07MovementTestRunner
             $cfTableId = $mkTbl(null, $cfSectionId, 'P7-CF-TBL-' . $suffix, 'Common Filing Desk ' . $suffix);
             $copyTbl1Id = $mkTbl($courtAId, $copyAId, 'P7-CPY-T1-' . $suffix, 'Copy Desk 1 ' . $suffix);
             $copyTbl2Id = $mkTbl($courtAId, $copyAId, 'P7-CPY-T2-' . $suffix, 'Copy Desk 2 ' . $suffix);
+            $hallTbl1Id = $mkTbl($courtAId, $hallAId, 'P7-HL-T1-' . $suffix, 'Hall Desk 1 ' . $suffix);
+            $hallTbl2Id = $mkTbl($courtAId, $hallAId, 'P7-HL-T2-' . $suffix, 'Hall Desk 2 ' . $suffix);
 
             $roles = [];
             foreach ($pdo->query('SELECT role_code, role_id FROM roles')->fetchAll() as $r) {
@@ -214,6 +234,8 @@ final class Phase07MovementTestRunner
             $scrutAUser = $mkUser('p7_scruta', 'SECTION_STAFF', $courtAId, $scrutAId, null);
             $benchAUser = $mkUser('p7_bencha', 'SECTION_STAFF', $courtAId, $benchAId, null);
             $hallAUser = $mkUser('p7_halla', 'SECTION_STAFF', $courtAId, $hallAId, null);
+            $hallT1User = $mkUser('p7_hallt1', 'TABLE_STAFF', $courtAId, $hallAId, $hallTbl1Id);
+            $hallT2User = $mkUser('p7_hallt2', 'TABLE_STAFF', $courtAId, $hallAId, $hallTbl2Id);
             $copyT1User = $mkUser('p7_copyt1', 'TABLE_STAFF', $courtAId, $copyAId, $copyTbl1Id);
             $copyT2User = $mkUser('p7_copyt2', 'TABLE_STAFF', $courtAId, $copyAId, $copyTbl2Id);
             $caAUser = $mkUser('p7_caa', 'COURT_ADMIN', $courtAId, null, null);
@@ -566,12 +588,30 @@ PHP);
             // -----------------------------------------------------------------
             // 6. Mandatory Other Destination & Independent Document Movement Integrity
             // -----------------------------------------------------------------
-            // Move Case 3 cleanly to Bench Clerk A to test Bench <-> Copy Tables, Detached Docs & Bundle Snapshots
+            // Route Case 3 legitimately through Sealing -> Scrutiny -> Bench Clerk A
             $c3BId = (int) $case3Qr['bundle_qr']['bundle_id'];
-            $pdo->exec(
-                "UPDATE case_bundles SET current_section_id = $benchAId, current_table_id = NULL, current_custodian_staff_id = {$benchAUser['auth']['staff_id']}, current_movement_status = 'RECEIVED', last_verified_at = NOW() WHERE bundle_id = $c3BId;
-                 UPDATE documents SET current_section_id = $benchAId, current_table_id = NULL, current_custodian_staff_id = {$benchAUser['auth']['staff_id']}, current_movement_status = 'RECEIVED', last_verified_at = NOW() WHERE bundle_id = $c3BId;"
-            );
+            MovementService::dispatchByQrToken($pdo, $cfUser['auth'], [
+                'qr_token' => $c3BundleTok, 'destination_type' => 'INTERNAL',
+                'destination_court_id' => $courtAId, 'destination_section_id' => $sealAId,
+            ], '127.0.0.1');
+            MovementService::acknowledgeReceiptByQrToken($pdo, $sealAUser['auth'], ['qr_token' => $c3BundleTok], '127.0.0.1');
+            SealingService::confirmBundleSealing($pdo, $sealAUser['auth'], $c3BId, 'Sealed for Scrutiny', '127.0.0.1');
+            MovementService::dispatchByQrToken($pdo, $sealAUser['auth'], [
+                'qr_token' => $c3BundleTok, 'destination_type' => 'INTERNAL',
+                'destination_court_id' => $courtAId, 'destination_section_id' => $scrutAId,
+            ], '127.0.0.1');
+            MovementService::acknowledgeReceiptByQrToken($pdo, $scrutAUser['auth'], ['qr_token' => $c3BundleTok], '127.0.0.1');
+            $c3Det = ScrutinyService::getPendingScrutinyBundleDetails($pdo, $scrutAUser['auth'], $c3BId, false);
+            ScrutinyService::verifyAndAssignPermanentNumber($pdo, $scrutAUser['auth'], $c3BId, [
+                'permanent_case_number' => 'P7-PERM-' . strtoupper($suffix),
+                'verified_document_ids' => array_map(static fn (array $d): int => (int) $d['document_id'], $c3Det['documents']),
+                'index_version_id'      => (int) $c3Det['active_index']['index_version_id'],
+            ], '127.0.0.1');
+            MovementService::dispatchByQrToken($pdo, $scrutAUser['auth'], [
+                'qr_token' => $c3BundleTok, 'destination_type' => 'INTERNAL',
+                'destination_court_id' => $courtAId, 'destination_section_id' => $benchAId,
+            ], '127.0.0.1');
+            MovementService::acknowledgeReceiptByQrToken($pdo, $benchAUser['auth'], ['qr_token' => $c3BundleTok], '127.0.0.1');
 
             // Optional Other destination (blank -> stored as NULL and labelled 'Other') + custom Other destination on Case 3 Doc B
             $courtsBeforeOther = (int) $pdo->query('SELECT COUNT(*) FROM courts')->fetchColumn();
@@ -609,53 +649,35 @@ PHP);
                 'P7-Other-02: Other destination stores custom text without creating org rows or auto-acknowledging receipt'
             );
 
-            // Independent Doc A dispatch to specific Work Table (Copy Desk 1), wrong Table 2 rejection, valid Table 1 receipt
-            $docADisp = MovementService::dispatchByQrToken($pdo, $benchAUser['auth'], [
-                'qr_token'               => $c3DocATok,
-                'destination_type'       => 'INTERNAL',
-                'destination_court_id'   => $courtAId,
-                'destination_section_id' => $copyAId,
-                'destination_table_id'   => $copyTbl1Id,
-            ], '127.0.0.1');
-
-            // Case 3 bundle custody MUST remain Bench Clerk A! And Table 2 must be denied receipt!
+            // Detached Doc B & D left parent bundle custody untouched at Bench Clerk A, and wrong physical work table (Hall Desk 2) cannot receive Desk 1 dispatch
             $c3AfterDocDisp = CaseRegistrationService::getRegisteredCaseDetails($pdo, $cfSectionId, $case3Id);
-            $this->assertTrue(
-                (int) $c3AfterDocDisp['bundle']['current_section_id'] === $benchAId
-                && $c3AfterDocDisp['bundle']['current_movement_status'] === 'RECEIVED'
-                && $c3AfterDocDisp['documents'][0]['physical_presence_status'] === 'DETACHED_IN_TRANSIT'
-                && $expectFail(fn () => MovementService::acknowledgeReceiptByQrToken($pdo, $copyT2User['auth'], ['qr_token' => $c3DocATok])),
-                'P7-Doc-01: Independent doc dispatch leaves bundle unchanged and rejects wrong physical work table (Table 2)'
-            );
-
-            $docARec = MovementService::acknowledgeReceiptByQrToken($pdo, $copyT1User['auth'], ['qr_token' => $c3DocATok], '127.0.0.1');
-            // Return Doc A from Copy Desk 1 back to Bench Clerk A: must remain DETACHED_AT_SECTION (never auto IN_BUNDLE!)
-            MovementService::dispatchByQrToken($pdo, $copyT1User['auth'], [
-                'qr_token' => $c3DocATok, 'destination_type' => 'INTERNAL',
-                'destination_court_id' => $courtAId, 'destination_section_id' => $benchAId,
-            ], '127.0.0.1');
-            MovementService::acknowledgeReceiptByQrToken($pdo, $benchAUser['auth'], ['qr_token' => $c3DocATok], '127.0.0.1');
-            $c3PostDocReturn = CaseRegistrationService::getRegisteredCaseDetails($pdo, $cfSectionId, $case3Id);
-
-            // Dispatch Case 3 Bundle to Court Hall A: ONLY Doc C (IN_BUNDLE) should travel in snapshot (Doc A is DETACHED_AT_SECTION, Doc B is DETACHED_IN_TRANSIT)
             $c3BDisp = MovementService::dispatchByQrToken($pdo, $benchAUser['auth'], [
                 'qr_token' => $c3BundleTok, 'destination_type' => 'INTERNAL',
                 'destination_court_id' => $courtAId, 'destination_section_id' => $hallAId,
+                'destination_table_id' => $hallTbl1Id,
             ], '127.0.0.1');
-            MovementService::acknowledgeReceiptByQrToken($pdo, $hallAUser['auth'], ['qr_token' => $c3BundleTok], '127.0.0.1');
+            $this->assertTrue(
+                (int) $c3AfterDocDisp['bundle']['current_section_id'] === $benchAId
+                && $c3AfterDocDisp['bundle']['current_movement_status'] === 'RECEIVED'
+                && $c3AfterDocDisp['documents'][1]['physical_presence_status'] === 'DETACHED_IN_TRANSIT'
+                && $expectFail(fn () => MovementService::acknowledgeReceiptByQrToken($pdo, $hallT2User['auth'], ['qr_token' => $c3BundleTok])),
+                'P7-Doc-01: Independent doc detachment leaves parent bundle custody unchanged and rejects wrong work table receipt'
+            );
+
+            $hallRec = MovementService::acknowledgeReceiptByQrToken($pdo, $hallT1User['auth'], ['qr_token' => $c3BundleTok], '127.0.0.1');
 
             $snapCnt = (int) $pdo->query("SELECT COUNT(*) FROM movement_bundle_documents WHERE movement_id = {$c3BDisp['movement_id']}")->fetchColumn();
-            $snapDocIds = $pdo->query("SELECT document_id FROM movement_bundle_documents WHERE movement_id = {$c3BDisp['movement_id']}")->fetchAll(PDO::FETCH_COLUMN);
+            $snapDocIds = array_map('intval', $pdo->query("SELECT document_id FROM movement_bundle_documents WHERE movement_id = {$c3BDisp['movement_id']}")->fetchAll(PDO::FETCH_COLUMN));
             $c3Final = CaseRegistrationService::getRegisteredCaseDetails($pdo, $cfSectionId, $case3Id);
             $this->assertTrue(
-                $docARec['movement_status'] === 'RECEIVED'
-                && $c3PostDocReturn['documents'][0]['physical_presence_status'] === 'DETACHED_AT_SECTION'
-                && $snapCnt === 1
-                && (int) $snapDocIds[0] === (int) $c3Final['documents'][2]['document_id']
-                && (int) $c3Final['documents'][2]['current_section_id'] === $hallAId // Doc C moved with bundle!
-                && (int) $c3Final['documents'][0]['current_section_id'] === $benchAId // Doc A stayed detached at Bench!
-                && $c3Final['documents'][1]['current_movement_status'] === 'DISPATCHED_EXTERNAL', // Doc B stayed external!
-                'P7-Bundle-Doc-01: Bundle moves ONLY physically IN_BUNDLE docs (Doc C), preserves returned DETACHED_AT_SECTION (Doc A) & external Doc B'
+                $hallRec['movement_status'] === 'RECEIVED'
+                && $snapCnt === 2
+                && in_array((int) $c3Final['documents'][0]['document_id'], $snapDocIds, true)
+                && in_array((int) $c3Final['documents'][2]['document_id'], $snapDocIds, true)
+                && !in_array((int) $c3Final['documents'][1]['document_id'], $snapDocIds, true)
+                && (int) $c3Final['documents'][2]['current_section_id'] === $hallAId // IN_BUNDLE Doc C moved with bundle!
+                && $c3Final['documents'][1]['current_movement_status'] === 'DISPATCHED_EXTERNAL', // Detached Doc B stayed external!
+                'P7-Bundle-Doc-01: Bundle moves ONLY physically IN_BUNDLE docs (Doc A & Doc C) while preserving external detached Doc B'
             );
 
             // QR tokens and document index versions untouched

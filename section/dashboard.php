@@ -11,6 +11,7 @@ require_once dirname(__DIR__) . '/includes/services/WorkspaceScopeService.php';
 require_once dirname(__DIR__) . '/includes/services/CustodyService.php';
 require_once dirname(__DIR__) . '/includes/services/SealingService.php';
 require_once dirname(__DIR__) . '/includes/services/ScrutinyService.php';
+require_once dirname(__DIR__) . '/includes/services/BenchClerkService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -47,7 +48,8 @@ $typeCapabilities = [
 $typeCode = (string) ($section['type_code'] ?? '');
 $sealStats = $typeCode === 'SEALING' ? SealingService::getSealingDashboardStats($pdo, $authUser) : null;
 $scrutStats = $typeCode === 'SCRUTINY' ? ScrutinyService::getScrutinyDashboardStats($pdo, $authUser) : null;
-$isWorkflowStage = in_array($typeCode, ['SEALING', 'SCRUTINY'], true);
+$benchStats = $typeCode === 'BENCH_CLERK' ? BenchClerkService::getBenchClerkDashboardStats($pdo, $authUser) : null;
+$isWorkflowStage = in_array($typeCode, ['SEALING', 'SCRUTINY', 'BENCH_CLERK'], true);
 $readinessText = $typeCapabilities[$typeCode] ?? 'Configured section workspace ready for future operational modules.';
 
 WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, WorkspaceNav::sectionNav($authUser), [
@@ -177,6 +179,49 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
                 <a class="btn btn-primary btn-sm" href="/scrutiny/pending.php">Pending Scrutiny (<?= e($scrutStats['pending_scrutiny_count']) ?>)</a>
                 <a class="btn btn-secondary btn-sm" href="/scrutiny/completed.php">Completed Scrutiny (<?= e($scrutStats['completed_scrutiny_count']) ?>)</a>
                 <a class="btn btn-secondary btn-sm" href="/movement/dispatched.php">Dispatched Files</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
+            </div>
+        </div>
+    </section>
+<?php elseif ($benchStats !== null): ?>
+    <section class="stats-grid" aria-label="Bench Clerk Summary">
+        <article class="stat-card">
+            <div class="stat-label">Active Cases</div>
+            <div class="stat-value"><?= e($benchStats['active_cases_count']) ?></div>
+            <div class="stat-note">Assigned working responsibility cases</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">In My Custody</div>
+            <div class="stat-value"><?= e($benchStats['in_my_custody_count']) ?></div>
+            <div class="stat-note">Physical bundles currently at desk</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Temporarily Issued</div>
+            <div class="stat-value"><?= e($benchStats['temporarily_issued_count']) ?></div>
+            <div class="stat-note">Issued to Court Hall / awaiting return</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Incoming Files</div>
+            <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
+            <div class="stat-note">Scrutiny arrivals &amp; pending returns</div>
+        </article>
+    </section>
+
+    <section class="panel" aria-labelledby="section-extension-title">
+        <div class="panel-header">
+            <h2 class="panel-title" id="section-extension-title">Bench Clerk Working Custody Operations</h2>
+            <span class="badge badge-gold">CENTRAL WORKING HUB</span>
+        </div>
+        <div class="panel-body">
+            <p>Workflow: <strong>Receive</strong> (from Scrutiny or Court Hall return) &rarr; <strong>Manage Active Cases</strong> &rarr; <strong>Dispatch</strong> (issue bundle QR temporarily to Court Hall or return acknowledgement).</p>
+            <div class="table-actions" style="margin-top: 10px;">
+                <a class="btn btn-primary btn-sm" href="/bench/cases.php">My Cases (<?= e($benchStats['active_cases_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/bench/custody.php">In My Custody (<?= e($benchStats['in_my_custody_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/bench/issues.php">Temporary Issues (<?= e($benchStats['temporarily_issued_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($mvStats['incoming_count']) ?>)</a>
                 <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
             </div>
         </div>

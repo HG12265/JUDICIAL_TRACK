@@ -11,6 +11,7 @@ require_once dirname(__DIR__) . '/includes/services/WorkspaceScopeService.php';
 require_once dirname(__DIR__) . '/includes/services/CustodyService.php';
 require_once dirname(__DIR__) . '/includes/services/SealingService.php';
 require_once dirname(__DIR__) . '/includes/services/ScrutinyService.php';
+require_once dirname(__DIR__) . '/includes/services/BenchClerkService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -29,8 +30,10 @@ $mvStats = CustodyService::getDashboardMovementStats($pdo, $authUser);
 $sectionTypeCode = (string) ($active['section_type_code'] ?? '');
 $isSealingTable = $sectionTypeCode === 'SEALING';
 $isScrutinyTable = $sectionTypeCode === 'SCRUTINY';
+$isBenchTable = $sectionTypeCode === 'BENCH_CLERK';
 $sealStats = $isSealingTable ? SealingService::getSealingDashboardStats($pdo, $authUser) : null;
 $scrutStats = $isScrutinyTable ? ScrutinyService::getScrutinyDashboardStats($pdo, $authUser) : null;
+$benchStats = $isBenchTable ? BenchClerkService::getBenchClerkDashboardStats($pdo, $authUser) : null;
 
 WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, WorkspaceNav::tableNav($authUser), [
     ['label' => 'Dashboard', 'href' => null],
@@ -47,10 +50,10 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
     </div>
     <div class="table-actions">
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')): ?>
-            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= ($isSealingTable || $isScrutinyTable) ? 'Receive File' : 'Receive (QR Scan)' ?></a>
+            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= ($isSealingTable || $isScrutinyTable || $isBenchTable) ? 'Receive File' : 'Receive (QR Scan)' ?></a>
         <?php endif; ?>
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')): ?>
-            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= ($isSealingTable || $isScrutinyTable) ? 'Dispatch File' : 'Dispatch (QR Scan)' ?></a>
+            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= ($isSealingTable || $isScrutinyTable || $isBenchTable) ? 'Dispatch File' : 'Dispatch (QR Scan)' ?></a>
         <?php endif; ?>
         <span class="badge <?= !empty($table['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
             <?= !empty($table['is_active']) ? 'Table Active' : 'Table Inactive' ?>
@@ -120,6 +123,32 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
             <div class="stat-label">Outgoing &mdash; In Transit</div>
             <div class="stat-value"><?= e($scrutStats['outgoing_in_transit_count']) ?></div>
             <div class="stat-note"><?= e($mvStats['dispatched_in_transit']) ?> active outgoing</div>
+        </article>
+    </section>
+<?php elseif ($benchStats !== null): ?>
+    <section class="stats-grid" aria-label="Bench Clerk Work Table Summary">
+        <article class="stat-card">
+            <div class="stat-label">Active Cases</div>
+            <div class="stat-value"><?= e($benchStats['active_cases_count']) ?></div>
+            <div class="stat-note">Assigned cases at this desk</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">In My Custody</div>
+            <div class="stat-value"><?= e($benchStats['in_my_custody_count']) ?></div>
+            <div class="stat-note">Physical bundles currently held</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Temporarily Issued</div>
+            <div class="stat-value"><?= e($benchStats['temporarily_issued_count']) ?></div>
+            <div class="stat-note">Issued to Court Hall / awaiting return</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Incoming Files</div>
+            <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
+            <div class="stat-note">Addressed to this Bench Clerk desk</div>
         </article>
     </section>
 <?php else: ?>
@@ -204,6 +233,10 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
                 <?php elseif ($scrutStats !== null): ?>
                     <a class="btn btn-primary btn-sm" href="/scrutiny/pending.php">Pending Scrutiny (<?= e($scrutStats['pending_scrutiny_count']) ?>)</a>
                     <a class="btn btn-secondary btn-sm" href="/scrutiny/completed.php">Completed Scrutiny (<?= e($scrutStats['completed_scrutiny_count']) ?>)</a>
+                <?php elseif ($benchStats !== null): ?>
+                    <a class="btn btn-primary btn-sm" href="/bench/cases.php">My Cases (<?= e($benchStats['active_cases_count']) ?>)</a>
+                    <a class="btn btn-secondary btn-sm" href="/bench/custody.php">In My Custody (<?= e($benchStats['in_my_custody_count']) ?>)</a>
+                    <a class="btn btn-secondary btn-sm" href="/bench/issues.php">Temporary Issues (<?= e($benchStats['temporarily_issued_count']) ?>)</a>
                 <?php endif; ?>
                 <a class="btn btn-secondary btn-sm" href="/movement/dispatched.php">Dispatched Files</a>
                 <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>

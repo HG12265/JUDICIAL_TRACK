@@ -74,8 +74,23 @@ final class Phase06QrManagementTestRunner
 
         $prev = error_reporting(E_ALL & ~E_DEPRECATED);
         try {
-            $reader = new \Zxing\QrReader($pngPath);
-            return trim((string) $reader->text());
+            $text = trim((string) (new \Zxing\QrReader($pngPath))->text());
+            if ($text === '' && function_exists('imagecreatefromstring')) {
+                $im = @imagecreatefromstring($pngBytes);
+                if ($im !== false) {
+                    $w = imagesx($im);
+                    if ($w >= 160) {
+                        $scaled = imagescale($im, intdiv($w, 2), -1, IMG_NEAREST_NEIGHBOUR);
+                        if ($scaled !== false) {
+                            imagepng($scaled, $pngPath);
+                            imagedestroy($scaled);
+                            $text = trim((string) (new \Zxing\QrReader($pngPath))->text());
+                        }
+                    }
+                    imagedestroy($im);
+                }
+            }
+            return $text;
         } finally {
             error_reporting($prev);
             @unlink($pngPath);
