@@ -9,6 +9,7 @@ require_once dirname(__DIR__) . '/includes/auth/AuthService.php';
 require_once dirname(__DIR__) . '/includes/middleware/AccessControl.php';
 require_once dirname(__DIR__) . '/includes/services/WorkspaceScopeService.php';
 require_once dirname(__DIR__) . '/includes/services/CustodyService.php';
+require_once dirname(__DIR__) . '/includes/services/SealingService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -43,6 +44,7 @@ $typeCapabilities = [
     'STORE_ROOM'     => 'Configured for physical storage room inventory, shelf placement, and case property management.',
 ];
 $typeCode = (string) ($section['type_code'] ?? '');
+$sealStats = $typeCode === 'SEALING' ? SealingService::getSealingDashboardStats($pdo, $authUser) : null;
 $readinessText = $typeCapabilities[$typeCode] ?? 'Configured section workspace ready for future operational modules.';
 
 WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, WorkspaceNav::sectionNav($authUser), [
@@ -59,11 +61,11 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
         </p>
     </div>
     <div class="table-actions">
-        <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')): ?>
-            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php">Dispatch (QR Scan)</a>
-        <?php endif; ?>
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')): ?>
-            <a class="btn btn-gold btn-sm" href="/movement/receive.php">Receive (QR Scan)</a>
+            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= $typeCode === 'SEALING' ? 'Receive File' : 'Receive (QR Scan)' ?></a>
+        <?php endif; ?>
+        <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')): ?>
+            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= $typeCode === 'SEALING' ? 'Dispatch File' : 'Dispatch (QR Scan)' ?></a>
         <?php endif; ?>
         <span class="badge <?= !empty($section['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
             <?= !empty($section['is_active']) ? 'Section Active' : 'Section Inactive' ?>
@@ -71,46 +73,97 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
     </div>
 </div>
 
-<section class="stats-grid" aria-label="Section Summary">
-    <article class="stat-card">
-        <div class="stat-label">Incoming Files</div>
-        <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
-        <div class="stat-note">Pending QR receipt scan</div>
-    </article>
-
-    <article class="stat-card">
-        <div class="stat-label">Dispatched &mdash; In Transit</div>
-        <div class="stat-value"><?= e($mvStats['dispatched_in_transit']) ?></div>
-        <div class="stat-note">Outgoing items awaiting receipt</div>
-    </article>
-
-    <article class="stat-card">
-        <div class="stat-label">Files Received</div>
-        <div class="stat-value"><?= e($mvStats['received_count']) ?></div>
-        <div class="stat-note">Acknowledged receipts in section</div>
-    </article>
-
-    <article class="stat-card">
-        <div class="stat-label">In Verified Custody</div>
-        <div class="stat-value"><?= e($mvStats['bundles_in_custody']) ?></div>
-        <div class="stat-note"><?= e($activeTablesCount) ?> active tables &middot; <?= e($staffPage['total']) ?> staff</div>
-    </article>
-</section>
-
-<section class="panel" aria-labelledby="section-extension-title">
-    <div class="panel-header">
-        <h2 class="panel-title" id="section-extension-title">Section Operational Scope</h2>
-        <span class="badge badge-gold"><?= e($typeCode) ?></span>
-    </div>
-    <div class="panel-body">
-        <p><?= e($readinessText) ?></p>
-        <div class="table-actions" style="margin-top: 10px;">
-            <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($mvStats['incoming_count']) ?>)</a>
-            <a class="btn btn-secondary btn-sm" href="/movement/dispatched.php">Dispatched Files</a>
-            <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
+<?php if ($sealStats !== null): ?>
+    <?php if ($sealStats['legacy_unsealed_count'] > 0): ?>
+        <div class="alert alert-warning" role="status">
+            <strong>Legacy Unsealed Review:</strong> <?= e($sealStats['legacy_unsealed_count']) ?> bundle(s) received prior to Phase 08 do not have a sealing completion record. Inspect them under <a href="/sealing/pending.php">Pending Sealing</a>.
         </div>
-    </div>
-</section>
+    <?php endif; ?>
+
+    <section class="stats-grid" aria-label="Sealing Section Summary">
+        <article class="stat-card">
+            <div class="stat-label">Incoming Files</div>
+            <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
+            <div class="stat-note">Pending QR receipt scan</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Pending Sealing</div>
+            <div class="stat-value"><?= e($sealStats['pending_sealing_count']) ?></div>
+            <div class="stat-note">Received and awaiting Mark Sealed</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Sealed &mdash; Ready for Dispatch</div>
+            <div class="stat-value"><?= e($sealStats['sealed_ready_count']) ?></div>
+            <div class="stat-note">Prepared to scan &amp; dispatch to Scrutiny</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Outgoing &mdash; In Transit</div>
+            <div class="stat-value"><?= e($sealStats['sealed_in_transit_count']) ?></div>
+            <div class="stat-note"><?= e($sealStats['sealed_total_count']) ?> total sealed &middot; <?= e($mvStats['dispatched_in_transit']) ?> active outgoing</div>
+        </article>
+    </section>
+
+    <section class="panel" aria-labelledby="section-extension-title">
+        <div class="panel-header">
+            <h2 class="panel-title" id="section-extension-title">Sealing Section Operations</h2>
+            <span class="badge badge-gold">SEALING WORKFLOW</span>
+        </div>
+        <div class="panel-body">
+            <p>Workflow: <strong>Receive</strong> (scan arriving Common Filing bundle QR) &rarr; <strong>Mark Sealed</strong> &rarr; <strong>Dispatch</strong> (scan sealed bundle QR to Scrutiny).</p>
+            <div class="table-actions" style="margin-top: 10px;">
+                <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($mvStats['incoming_count']) ?>)</a>
+                <a class="btn btn-primary btn-sm" href="/sealing/pending.php">Pending Sealing (<?= e($sealStats['pending_sealing_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/sealing/sealed.php">Sealed Bundles (<?= e($sealStats['sealed_total_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/dispatched.php">Dispatched Files</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
+            </div>
+        </div>
+    </section>
+<?php else: ?>
+    <section class="stats-grid" aria-label="Section Summary">
+        <article class="stat-card">
+            <div class="stat-label">Incoming Files</div>
+            <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
+            <div class="stat-note">Pending QR receipt scan</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Dispatched &mdash; In Transit</div>
+            <div class="stat-value"><?= e($mvStats['dispatched_in_transit']) ?></div>
+            <div class="stat-note">Outgoing items awaiting receipt</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Files Received</div>
+            <div class="stat-value"><?= e($mvStats['received_count']) ?></div>
+            <div class="stat-note">Acknowledged receipts in section</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">In Verified Custody</div>
+            <div class="stat-value"><?= e($mvStats['bundles_in_custody']) ?></div>
+            <div class="stat-note"><?= e($activeTablesCount) ?> active tables &middot; <?= e($staffPage['total']) ?> staff</div>
+        </article>
+    </section>
+
+    <section class="panel" aria-labelledby="section-extension-title">
+        <div class="panel-header">
+            <h2 class="panel-title" id="section-extension-title">Section Operational Scope</h2>
+            <span class="badge badge-gold"><?= e($typeCode) ?></span>
+        </div>
+        <div class="panel-body">
+            <p><?= e($readinessText) ?></p>
+            <div class="table-actions" style="margin-top: 10px;">
+                <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($mvStats['incoming_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/dispatched.php">Dispatched Files</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
+            </div>
+        </div>
+    </section>
+<?php endif; ?>
 
 <div class="<?= $canViewAudit ? 'two-col-panels' : '' ?>">
     <section class="panel" aria-labelledby="section-tables-overview">

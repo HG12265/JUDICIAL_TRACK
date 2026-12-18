@@ -313,6 +313,19 @@ WorkspaceLayout::begin('Case Details: ' . $case['temporary_case_number'], 'cases
                     <?php endif; ?>
                 </div>
             </div>
+            <div class="meta-item">
+                <div class="meta-label">Sealing Processing Status</div>
+                <div class="meta-value">
+                    <?php
+                    $sealDisp = match ($bundle['sealing_status'] ?? 'NOT_APPLICABLE') {
+                        'SEALED'          => 'Sealed',
+                        'PENDING_SEALING' => 'Pending Sealing',
+                        default           => 'Not Applicable (Common Filing / Pre-Sealing)',
+                    };
+                    ?>
+                    <?= e($sealDisp) ?>
+                </div>
+            </div>
         </div>
     </div>
 </section>

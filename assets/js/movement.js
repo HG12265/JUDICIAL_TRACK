@@ -269,6 +269,9 @@
                 if (isBundle) {
                     addMetaRow('Registered Documents', String(item.document_count || 0) + ' (' + String(payload.present_docs_count || 0) + ' inside bundle)');
                     addMetaRow('Responsible Court', item.responsible_court_name || '—');
+                    if (item.sealing_status_label) {
+                        addMetaRow('Sealing Status', item.sealing_status_label);
+                    }
                 } else {
                     addMetaRow('Document Reference', item.document_reference || '—');
                     addMetaRow('Document Type', item.document_type_name || '—');

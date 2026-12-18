@@ -36,23 +36,29 @@ final class WorkflowValidationService
         $caseCourtId = (int) $item['original_court_id'];
         $intendedSealingId = !empty($item['intended_sealing_section_id']) ? (int) $item['intended_sealing_section_id'] : null;
 
-        // Check future Phase 08 processing checkpoints for Sealing & Scrutiny
+        // Enforce Phase 08 Sealing checkpoint and future Phase 09 Scrutiny checkpoint
         if ($srcTypeCode === 'SEALING') {
-            return [
-                'internal_allowed'        => false,
-                'internal_blocked_reason' => 'Forwarding from Sealing Section to Scrutiny requires Sealing verification checkpoint (Phase 08). Mandatory Other destination remains available if authorised.',
-                'prefill_court_id'        => null,
-                'prefill_section_id'      => null,
-                'courts'                  => [],
-                'sections'                => [],
-                'tables'                  => [],
-            ];
+            if (!class_exists('SealingService', false)) {
+                require_once __DIR__ . '/SealingService.php';
+            }
+            $sealChk = SealingService::checkBundleSealedForActor($pdo, $actor, $item);
+            if (!$sealChk['sealed']) {
+                return [
+                    'internal_allowed'        => false,
+                    'internal_blocked_reason' => $sealChk['reason'],
+                    'prefill_court_id'        => null,
+                    'prefill_section_id'      => null,
+                    'courts'                  => [],
+                    'sections'                => [],
+                    'tables'                  => [],
+                ];
+            }
         }
 
         if ($srcTypeCode === 'SCRUTINY' && empty($item['permanent_case_number'])) {
             return [
                 'internal_allowed'        => false,
-                'internal_blocked_reason' => 'Forwarding from Scrutiny requires permanent case number verification (Phase 08). Mandatory Other destination remains available if authorised.',
+                'internal_blocked_reason' => 'Forwarding from Scrutiny requires permanent case number verification (Phase 09). Mandatory Other destination remains available if authorised.',
                 'prefill_court_id'        => null,
                 'prefill_section_id'      => null,
                 'courts'                  => [],
@@ -155,7 +161,9 @@ final class WorkflowValidationService
         return [
             'internal_allowed'        => count($courts) > 0 && count($sections) > 0,
             'internal_blocked_reason' => count($sections) === 0
-                ? 'No active authorised destination section is configured for this court route.'
+                ? ($srcTypeCode === 'SEALING'
+                    ? 'No active Scrutiny (Sheristadar) Section is configured for this court. Configure an active Scrutiny Section before dispatching sealed bundles.'
+                    : 'No active authorised destination section is configured for this court route.')
                 : null,
             'prefill_court_id'        => $prefillCourtId,
             'prefill_section_id'      => $prefillSectionId,
@@ -189,6 +197,17 @@ final class WorkflowValidationService
 
     public static function validateDispatchDestination(PDO $pdo, array $actor, array $item, array $input): array
     {
+        $srcTypeCode = (string) ($actor['section_type_code'] ?? '');
+        if ($srcTypeCode === 'SEALING') {
+            if (!class_exists('SealingService', false)) {
+                require_once __DIR__ . '/SealingService.php';
+            }
+            $sealChk = SealingService::checkBundleSealedForActor($pdo, $actor, $item);
+            if (!$sealChk['sealed']) {
+                throw new RuntimeException($sealChk['reason']);
+            }
+        }
+
         $destMode = strtoupper(Validator::cleanString((string) ($input['destination_type'] ?? ''), 20));
         if (!in_array($destMode, ['INTERNAL', 'OTHER'], true)) {
             throw new InvalidArgumentException('Select a valid Sent To destination or choose Other.');
@@ -216,10 +235,6 @@ final class WorkflowValidationService
         }
 
         // INTERNAL destination validation
-        $srcTypeCode = (string) ($actor['section_type_code'] ?? '');
-        if ($srcTypeCode === 'SEALING') {
-            throw new RuntimeException('Sealing Section cannot forward internally until Phase 08 verification checkpoint is completed.');
-        }
         if ($srcTypeCode === 'SCRUTINY' && empty($item['permanent_case_number'])) {
             throw new RuntimeException('Scrutiny Section cannot forward internally until permanent case number verification is completed.');
         }

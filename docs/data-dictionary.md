@@ -122,7 +122,7 @@ Configurable routing rules between `section_types` (e.g., `CF_TO_SEALING`, `SEAL
 
 ### `movements`
 Dispatch event ledger.
-- **Constraints:** `chk_movements_destination_type` enforces either valid internal relational references (`destination_section_id IS NOT NULL`, `other_destination_text IS NULL`) or non-empty custom `other_destination_text` (`destination_type = 'OTHER'`, internal columns NULL).
+- **Constraints:** `chk_movements_destination_type` enforces either valid internal relational references (`destination_section_id IS NOT NULL`, `other_destination_text IS NULL`) or external custom `Other` destinations (`destination_type = 'OTHER'`, internal columns NULL, optional `other_destination_text` allowing `NULL` or non-whitespace text per Migration `016`).
 - **Concurrency:** `uq_movements_single_active_per_entity` prevents simultaneous `IN_TRANSIT` / `DISPATCHED_EXTERNAL` movements for the same `tracked_entity_id`.
 - **Protection:** `BEFORE DELETE` trigger prohibits deleting movement history.
 
@@ -133,6 +133,11 @@ Immutable dispatch-time snapshot of physically present bundle documents (`IN_BUN
 ### `movement_receipts`
 Separate receipt acknowledgement table (`movement_id` is `UNIQUE`), guaranteeing dispatch never auto-acknowledges receipt and duplicate acknowledgements are blocked at the database level.
 - **Protection:** `BEFORE DELETE` trigger prohibits deleting receipts.
+
+### `bundle_sealing_records` (Migration `017_phase08_sealing_records.sql`)
+Immutable ledger recording authorised Sealing Section completion confirmations for received physical case bundles (`case_bundles.sealing_status` tracks `'NOT_APPLICABLE'`, `'PENDING_SEALING'`, `'SEALED'`, kept strictly separate from `current_movement_status` and `cases.case_status_code`).
+- **Constraints:** `receipt_id` is `UNIQUE` to guarantee at most one sealing completion per receipt stage; composite foreign keys enforce valid `bundle_id`/`case_id` and court-scoped section/work-table hierarchy.
+- **Protection:** `BEFORE UPDATE OR DELETE` trigger (`trg_bundle_sealing_records_immutable`) enforces strict immutability.
 
 ### `custody_history`
 Append-only ledger of verified custody events (`INITIAL_REGISTRATION`, `RECEIPT_ACKNOWLEDGED`, `RETURN_VERIFIED`, `STORAGE_ASSIGNED`, `STORAGE_RETRIEVED`, `INTER_COURT_TRANSFER_ACCEPTED`).

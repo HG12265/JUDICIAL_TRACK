@@ -29,6 +29,7 @@ final class MovementService
         $actor = CustodyService::assertOperationalActor($pdo, $authUser, 'MOVEMENT_DISPATCH');
         $token = QrScannerService::normalizeAndValidateToken((string) ($input['qr_token'] ?? ''));
         $remarks = Validator::cleanString((string) ($input['dispatch_remarks'] ?? ''), 1000);
+        $unsealedAudit = null;
 
         $pdo->beginTransaction();
         try {
@@ -118,7 +119,9 @@ final class MovementService
                 $dStmt = $pdo->prepare(
                     "SELECT d.*, c.original_court_id, c.current_court_id, c.intended_sealing_section_id,
                             c.temporary_case_number, c.permanent_case_number,
-                            cb.current_movement_status AS bundle_movement_status
+                    cb.current_movement_status AS bundle_movement_status,
+                    cb.tracked_entity_id AS bundle_tracked_entity_id,
+                    cb.sealing_status, cb.latest_sealing_record_id
                      FROM documents d
                      JOIN case_bundles cb ON cb.bundle_id = d.bundle_id
                      JOIN cases c ON c.case_id = d.case_id
@@ -147,6 +150,18 @@ final class MovementService
                     throw new RuntimeException('Cannot dispatch an individual document while its parent case bundle is in transit.');
                 }
                 $itemRef = QrCodeService::documentReferenceForId((int) $item['document_id']);
+            }
+
+            if (($actor['section_type_code'] ?? '') === 'SEALING') {
+                $sealChk = SealingService::checkBundleSealedForActor($pdo, $actor, $item);
+                if (!$sealChk['sealed']) {
+                    $unsealedAudit = [
+                        'teid'      => $teId,
+                        'kind'      => $kind,
+                        'item_ref'  => $itemRef,
+                    ];
+                    throw new RuntimeException($sealChk['reason']);
+                }
             }
 
             $dest = WorkflowValidationService::validateDispatchDestination($pdo, $actor, $item, $input);
@@ -294,6 +309,26 @@ final class MovementService
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
+            }
+            if ($unsealedAudit !== null) {
+                AuditService::log(
+                    $pdo,
+                    $actor['user_id'],
+                    'DISPATCH_RECEIPT',
+                    'UNSEALED_BUNDLE_DISPATCH_REJECTED',
+                    'tracked_entities',
+                    (string) $unsealedAudit['teid'],
+                    null,
+                    [
+                        'scope'          => $actor['scope_label'],
+                        'entity_kind'    => $unsealedAudit['kind'],
+                        'item_reference' => $unsealedAudit['item_ref'],
+                        'token_suffix'   => QrCodeService::maskTokenForAudit($token),
+                        'reason'         => 'UNSEALED_BUNDLE',
+                        'result'         => 'DENIED',
+                    ],
+                    $ip
+                );
             }
             throw $e;
         }
@@ -451,15 +486,27 @@ final class MovementService
                     throw new RuntimeException('Case bundle not found.');
                 }
 
+                $isSealingReceiver = ($actor['section_type_code'] ?? '') === 'SEALING';
                 $updB = $pdo->prepare(
-                    "UPDATE case_bundles
-                     SET current_section_id = :csid,
-                         current_table_id = :ctid,
-                         current_custodian_staff_id = :cstaff,
-                         current_movement_status = 'RECEIVED',
-                         last_verified_at = NOW(),
-                         updated_by = :uby
-                     WHERE bundle_id = :bid"
+                    $isSealingReceiver
+                        ? "UPDATE case_bundles
+                           SET current_section_id = :csid,
+                               current_table_id = :ctid,
+                               current_custodian_staff_id = :cstaff,
+                               current_movement_status = 'RECEIVED',
+                               sealing_status = 'PENDING_SEALING',
+                               latest_sealing_record_id = NULL,
+                               last_verified_at = NOW(),
+                               updated_by = :uby
+                           WHERE bundle_id = :bid"
+                        : "UPDATE case_bundles
+                           SET current_section_id = :csid,
+                               current_table_id = :ctid,
+                               current_custodian_staff_id = :cstaff,
+                               current_movement_status = 'RECEIVED',
+                               last_verified_at = NOW(),
+                               updated_by = :uby
+                           WHERE bundle_id = :bid"
                 );
                 $updB->bindValue(':csid', $actor['section_id'], PDO::PARAM_INT);
                 $updB->bindValue(':ctid', $actor['table_id'], $actor['table_id'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);

@@ -347,6 +347,21 @@ final class CustodyService
         }
     }
 
+    public static function buildLocationLabel(?string $courtName, string $sectionName, ?string $tableName): string
+    {
+        $parts = [];
+        if ($courtName !== null && $courtName !== '') {
+            $parts[] = $courtName;
+        }
+        if ($sectionName !== '') {
+            $parts[] = $sectionName;
+        }
+        if ($tableName !== null && $tableName !== '') {
+            $parts[] = $tableName;
+        }
+        return implode(' — ', $parts);
+    }
+
     /**
      * Retrieve full bundle & independent document movement history for Case Details.
      *

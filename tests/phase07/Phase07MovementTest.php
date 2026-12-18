@@ -282,6 +282,7 @@ final class Phase07MovementTestRunner
                 ['document_type_id' => $dt1, 'document_title' => 'Detached Doc A', 'page_count' => 8, 'bundle_order_index' => 1],
                 ['document_type_id' => $dt2, 'document_title' => 'Detached Doc B', 'page_count' => 3, 'bundle_order_index' => 2],
                 ['document_type_id' => $dt1, 'document_title' => 'Attached Doc C', 'page_count' => 6, 'bundle_order_index' => 3],
+                ['document_type_id' => $dt2, 'document_title' => 'Blank Other Doc D', 'page_count' => 2, 'bundle_order_index' => 4],
             ], '127.0.0.1');
             $case3Id = (int) $reg3['case_id'];
             $case3Qr = QrCodeService::getCaseQrSummary($pdo, $cfSectionId, $case3Id);
@@ -289,6 +290,7 @@ final class Phase07MovementTestRunner
             $c3DocATok = (string) $case3Qr['document_qrs'][0]['qr_token'];
             $c3DocBTok = (string) $case3Qr['document_qrs'][1]['qr_token'];
             $c3DocCTok = (string) $case3Qr['document_qrs'][2]['qr_token'];
+            $c3DocDTok = (string) $case3Qr['document_qrs'][3]['qr_token'];
 
             // -----------------------------------------------------------------
             // 3. QR Resolution & Decoding Compatibility Tests
@@ -574,8 +576,8 @@ PHP);
             // Optional Other destination (blank -> stored as NULL and labelled 'Other') + custom Other destination on Case 3 Doc B
             $courtsBeforeOther = (int) $pdo->query('SELECT COUNT(*) FROM courts')->fetchColumn();
             $secsBeforeOther = (int) $pdo->query('SELECT COUNT(*) FROM sections')->fetchColumn();
-            $otherBlankDisp = MovementService::dispatchByQrToken($pdo, $sealAUser['auth'], [
-                'qr_token'               => $c1Doc2Tok,
+            $otherBlankDisp = MovementService::dispatchByQrToken($pdo, $benchAUser['auth'], [
+                'qr_token'               => $c3DocDTok,
                 'destination_type'       => 'OTHER',
                 'other_destination_text' => '   ',
             ], '127.0.0.1');
