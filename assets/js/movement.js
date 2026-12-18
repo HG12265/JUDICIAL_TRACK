@@ -175,7 +175,7 @@
                 otherBox.hidden = false;
             }
             if (otherInput) {
-                otherInput.required = true;
+                otherInput.required = false;
                 otherInput.disabled = false;
             }
         } else {

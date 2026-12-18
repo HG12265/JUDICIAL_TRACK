@@ -118,23 +118,23 @@ final class Phase05CaseRegistrationTestRunner
 
             $sealAId = (int) $pdo->query(
                 "INSERT INTO sections (section_type_id, court_id, section_code, section_name, scope_level, is_active)
-                 VALUES ($sealingTypeId, $courtAId, 'P5-SEAL-A-$suffix', 'Alpha Sealing Section', 'COURT', TRUE) RETURNING section_id"
+                 VALUES ($sealingTypeId, $courtAId, 'P5-SEAL-A-$suffix', 'Alpha Sealing Section $suffix', 'COURT', TRUE) RETURNING section_id"
             )->fetchColumn();
             $sealB1Id = (int) $pdo->query(
                 "INSERT INTO sections (section_type_id, court_id, section_code, section_name, scope_level, is_active)
-                 VALUES ($sealingTypeId, $courtBId, 'P5-SEAL-B1-$suffix', 'Beta Sealing One', 'COURT', TRUE) RETURNING section_id"
+                 VALUES ($sealingTypeId, $courtBId, 'P5-SEAL-B1-$suffix', 'Beta Sealing One $suffix', 'COURT', TRUE) RETURNING section_id"
             )->fetchColumn();
             $sealB2Id = (int) $pdo->query(
                 "INSERT INTO sections (section_type_id, court_id, section_code, section_name, scope_level, is_active)
-                 VALUES ($sealingTypeId, $courtBId, 'P5-SEAL-B2-$suffix', 'Beta Sealing Two', 'COURT', TRUE) RETURNING section_id"
+                 VALUES ($sealingTypeId, $courtBId, 'P5-SEAL-B2-$suffix', 'Beta Sealing Two $suffix', 'COURT', TRUE) RETURNING section_id"
             )->fetchColumn();
             $sealInId = (int) $pdo->query(
                 "INSERT INTO sections (section_type_id, court_id, section_code, section_name, scope_level, is_active)
-                 VALUES ($sealingTypeId, $courtInactiveId, 'P5-SEAL-IN-$suffix', 'Inactive Court Sealing', 'COURT', TRUE) RETURNING section_id"
+                 VALUES ($sealingTypeId, $courtInactiveId, 'P5-SEAL-IN-$suffix', 'Inactive Court Sealing $suffix', 'COURT', TRUE) RETURNING section_id"
             )->fetchColumn();
             $benchAId = (int) $pdo->query(
                 "INSERT INTO sections (section_type_id, court_id, section_code, section_name, scope_level, is_active)
-                 VALUES ($benchTypeId, $courtAId, 'P5-BENCH-A-$suffix', 'Alpha Bench Clerk', 'COURT', TRUE) RETURNING section_id"
+                 VALUES ($benchTypeId, $courtAId, 'P5-BENCH-A-$suffix', 'Alpha Bench Clerk $suffix', 'COURT', TRUE) RETURNING section_id"
             )->fetchColumn();
             $created['section_ids'] = [$sealAId, $sealB1Id, $sealB2Id, $sealInId, $benchAId];
 

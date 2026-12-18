@@ -577,7 +577,7 @@ WorkspaceLayout::begin('Case Details: ' . $case['temporary_case_number'], 'cases
                                 <?php
                                 $srcTxt = QrScannerService::buildLocationLabel($bm['source_court_name'] ?? null, (string) $bm['source_section_name'], $bm['source_table_name'] ?? null);
                                 $dstTxt = ($bm['destination_type'] === 'OTHER')
-                                    ? ('Other: ' . (string) $bm['other_destination_text'])
+                                    ? WorkflowValidationService::formatOtherDestinationLabel($bm['other_destination_text'] ?? null)
                                     : QrScannerService::buildLocationLabel($bm['destination_court_name'] ?? null, (string) ($bm['destination_section_name'] ?? ''), $bm['destination_table_name'] ?? null);
                                 ?>
                                 <tr>
@@ -613,7 +613,7 @@ WorkspaceLayout::begin('Case Details: ' . $case['temporary_case_number'], 'cases
                                 <?php
                                 $srcTxt = QrScannerService::buildLocationLabel($dm['source_court_name'] ?? null, (string) $dm['source_section_name'], $dm['source_table_name'] ?? null);
                                 $dstTxt = ($dm['destination_type'] === 'OTHER')
-                                    ? ('Other: ' . (string) $dm['other_destination_text'])
+                                    ? WorkflowValidationService::formatOtherDestinationLabel($dm['other_destination_text'] ?? null)
                                     : QrScannerService::buildLocationLabel($dm['destination_court_name'] ?? null, (string) ($dm['destination_section_name'] ?? ''), $dm['destination_table_name'] ?? null);
                                 ?>
                                 <tr>

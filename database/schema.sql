@@ -1275,3 +1275,27 @@ CREATE TRIGGER trg_movement_bundle_documents_immutable
     BEFORE UPDATE OR DELETE ON movement_bundle_documents
     FOR EACH ROW EXECUTE FUNCTION fn_prevent_immutable_mutation();
 
+
+-- =========================================================================
+-- Source: 016_make_other_destination_text_optional.sql
+-- =========================================================================
+ALTER TABLE movements
+    DROP CONSTRAINT IF EXISTS chk_movements_destination_type;
+
+ALTER TABLE movements
+    ADD CONSTRAINT chk_movements_destination_type
+        CHECK (
+            (
+                destination_type = 'INTERNAL'
+                AND destination_section_id IS NOT NULL
+                AND other_destination_text IS NULL
+            )
+            OR (
+                destination_type = 'OTHER'
+                AND destination_court_id IS NULL
+                AND destination_section_id IS NULL
+                AND destination_table_id IS NULL
+                AND (other_destination_text IS NULL OR length(btrim(other_destination_text)) > 0)
+            )
+        );
+

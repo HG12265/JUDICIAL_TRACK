@@ -233,10 +233,10 @@ WorkspaceLayout::begin('Dispatch File / Document', 'mv_dispatch', $authUser, Wor
                     </div>
 
                     <div id="jt-other-dest-box" class="form-field form-field-full" style="margin-bottom: 14px;" hidden>
-                        <label class="form-label" for="other_destination_text">Specify Destination <span class="form-required">*</span></label>
+                        <label class="form-label" for="other_destination_text">Specify Destination (Optional)</label>
                         <input class="form-input" type="text" id="other_destination_text" name="other_destination_text"
-                               maxlength="255" placeholder="Enter external authority, advocate/camp destination, or office name...">
-                        <span class="form-help">Recorded explicitly as an Other destination awaiting acknowledgement; never modifies registered courts/sections.</span>
+                               maxlength="255" placeholder="Optional: external authority, camp destination, or office name...">
+                        <span class="form-help">Optional custom destination note (leave blank to dispatch simply as Other); never modifies registered courts/sections.</span>
                     </div>
 
                     <div class="form-field form-field-full" style="margin-bottom: 16px;">

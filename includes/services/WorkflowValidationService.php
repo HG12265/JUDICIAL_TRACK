@@ -181,6 +181,12 @@ final class WorkflowValidationService
      *     destination_label: string
      * }
      */
+    public static function formatOtherDestinationLabel(?string $otherText): string
+    {
+        $clean = trim((string) ($otherText ?? ''));
+        return $clean === '' ? 'Other' : ('Other: ' . $clean);
+    }
+
     public static function validateDispatchDestination(PDO $pdo, array $actor, array $item, array $input): array
     {
         $destMode = strtoupper(Validator::cleanString((string) ($input['destination_type'] ?? ''), 20));
@@ -189,10 +195,8 @@ final class WorkflowValidationService
         }
 
         if ($destMode === 'OTHER') {
-            $otherText = Validator::requireNonEmpty((string) ($input['other_destination_text'] ?? ''), 'Specify Destination', 255);
-            if (mb_strlen($otherText, 'UTF-8') < 3) {
-                throw new InvalidArgumentException('Specify Destination must be at least 3 characters.');
-            }
+            $otherClean = Validator::cleanString((string) ($input['other_destination_text'] ?? ''), 255);
+            $otherText = $otherClean === '' ? null : $otherClean;
             $purposeStmt = $pdo->prepare("SELECT purpose_id FROM movement_purposes WHERE purpose_code = 'OTHER_EXTERNAL_DISPATCH' AND is_active = TRUE LIMIT 1");
             $purposeStmt->execute();
             $purposeId = (int) $purposeStmt->fetchColumn();
@@ -207,7 +211,7 @@ final class WorkflowValidationService
                 'destination_section_id' => null,
                 'destination_table_id'   => null,
                 'other_destination_text' => $otherText,
-                'destination_label'      => 'Other: ' . $otherText,
+                'destination_label'      => self::formatOtherDestinationLabel($otherText),
             ];
         }
 

@@ -368,7 +368,7 @@ final class QrScannerService
         $row['dispatched_at_ist'] = CustodyService::formatKolkata((string) $row['dispatched_at']);
         $row['source_label'] = self::buildLocationLabel($row['source_court_name'] ?? null, (string) $row['source_section_name'], $row['source_table_name'] ?? null);
         $row['destination_label'] = ($row['destination_type'] === 'OTHER')
-            ? ('Other: ' . (string) $row['other_destination_text'])
+            ? WorkflowValidationService::formatOtherDestinationLabel($row['other_destination_text'] ?? null)
             : self::buildLocationLabel($row['destination_court_name'] ?? null, (string) ($row['destination_section_name'] ?? ''), $row['destination_table_name'] ?? null);
         return $row;
     }

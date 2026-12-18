@@ -252,6 +252,7 @@ final class Phase07MovementTestRunner
             $case1Qr = QrCodeService::getCaseQrSummary($pdo, $cfSectionId, $case1Id);
             $c1BundleTok = (string) $case1Qr['bundle_qr']['qr_token'];
             $c1Doc1Tok = (string) $case1Qr['document_qrs'][0]['qr_token'];
+            $c1Doc2Tok = (string) $case1Qr['document_qrs'][1]['qr_token'];
 
             $reg2 = CaseRegistrationService::registerCase($pdo, $cfUser['auth'], [
                 'temporary_case_number'       => 'P7-TMP-' . strtoupper($suffix) . '-02',
@@ -570,14 +571,21 @@ PHP);
                  UPDATE documents SET current_section_id = $benchAId, current_table_id = NULL, current_custodian_staff_id = {$benchAUser['auth']['staff_id']}, current_movement_status = 'RECEIVED', last_verified_at = NOW() WHERE bundle_id = $c3BId;"
             );
 
-            // Other destination empty validation + valid Other destination on Case 3 Doc B
+            // Optional Other destination (blank -> stored as NULL and labelled 'Other') + custom Other destination on Case 3 Doc B
             $courtsBeforeOther = (int) $pdo->query('SELECT COUNT(*) FROM courts')->fetchColumn();
             $secsBeforeOther = (int) $pdo->query('SELECT COUNT(*) FROM sections')->fetchColumn();
+            $otherBlankDisp = MovementService::dispatchByQrToken($pdo, $sealAUser['auth'], [
+                'qr_token'               => $c1Doc2Tok,
+                'destination_type'       => 'OTHER',
+                'other_destination_text' => '   ',
+            ], '127.0.0.1');
+            $otherBlankMvRow = $pdo->query("SELECT * FROM movements WHERE movement_id = {$otherBlankDisp['movement_id']}")->fetch();
             $this->assertTrue(
-                $expectFail(fn () => MovementService::dispatchByQrToken($pdo, $benchAUser['auth'], [
-                    'qr_token' => $c3DocBTok, 'destination_type' => 'OTHER', 'other_destination_text' => '   ',
-                ])),
-                'P7-Other-01: Empty Other destination textbox rejected'
+                $otherBlankDisp['movement_status'] === 'DISPATCHED_EXTERNAL'
+                && $otherBlankDisp['sent_to'] === 'Other'
+                && $otherBlankMvRow['destination_type'] === 'OTHER'
+                && $otherBlankMvRow['other_destination_text'] === null,
+                'P7-Other-01: Optional Specify Destination allows blank textbox and records NULL with Other label'
             );
 
             $otherDisp = MovementService::dispatchByQrToken($pdo, $benchAUser['auth'], [

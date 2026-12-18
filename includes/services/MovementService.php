@@ -778,7 +778,7 @@ final class MovementService
                 : (string) $r['temporary_case_number'];
             $r['source_label'] = QrScannerService::buildLocationLabel($r['source_court_name'] ?? null, (string) $r['source_section_name'], $r['source_table_name'] ?? null);
             $r['destination_label'] = ($r['destination_type'] === 'OTHER')
-                ? ('Other: ' . (string) $r['other_destination_text'])
+                ? WorkflowValidationService::formatOtherDestinationLabel($r['other_destination_text'] ?? null)
                 : QrScannerService::buildLocationLabel($r['destination_court_name'] ?? null, (string) ($r['destination_section_name'] ?? ''), $r['destination_table_name'] ?? null);
         }
         unset($r);
@@ -909,7 +909,7 @@ final class MovementService
             : (string) $row['temporary_case_number'];
         $row['source_label'] = QrScannerService::buildLocationLabel($row['source_court_name'] ?? null, (string) $row['source_section_name'], $row['source_table_name'] ?? null);
         $row['destination_label'] = ($row['destination_type'] === 'OTHER')
-            ? ('Other: ' . (string) $row['other_destination_text'])
+            ? WorkflowValidationService::formatOtherDestinationLabel($row['other_destination_text'] ?? null)
             : QrScannerService::buildLocationLabel($row['destination_court_name'] ?? null, (string) ($row['destination_section_name'] ?? ''), $row['destination_table_name'] ?? null);
         $row['custody_label'] = QrScannerService::buildLocationLabel($row['custody_court_name'] ?? null, (string) ($row['custody_section_name'] ?? 'Unassigned'), $row['custody_table_name'] ?? null);
 
