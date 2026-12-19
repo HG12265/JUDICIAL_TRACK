@@ -12,6 +12,7 @@ require_once dirname(__DIR__) . '/includes/services/CustodyService.php';
 require_once dirname(__DIR__) . '/includes/services/SealingService.php';
 require_once dirname(__DIR__) . '/includes/services/ScrutinyService.php';
 require_once dirname(__DIR__) . '/includes/services/BenchClerkService.php';
+require_once dirname(__DIR__) . '/includes/services/CourtHallService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -49,7 +50,8 @@ $typeCode = (string) ($section['type_code'] ?? '');
 $sealStats = $typeCode === 'SEALING' ? SealingService::getSealingDashboardStats($pdo, $authUser) : null;
 $scrutStats = $typeCode === 'SCRUTINY' ? ScrutinyService::getScrutinyDashboardStats($pdo, $authUser) : null;
 $benchStats = $typeCode === 'BENCH_CLERK' ? BenchClerkService::getBenchClerkDashboardStats($pdo, $authUser) : null;
-$isWorkflowStage = in_array($typeCode, ['SEALING', 'SCRUTINY', 'BENCH_CLERK'], true);
+$hallStats = $typeCode === 'COURT_HALL' ? CourtHallService::getCourtHallDashboardStats($pdo, $authUser) : null;
+$isWorkflowStage = in_array($typeCode, ['SEALING', 'SCRUTINY', 'BENCH_CLERK', 'COURT_HALL'], true);
 $readinessText = $typeCapabilities[$typeCode] ?? 'Configured section workspace ready for future operational modules.';
 
 WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, WorkspaceNav::sectionNav($authUser), [
@@ -221,6 +223,49 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
                 <a class="btn btn-primary btn-sm" href="/bench/cases.php">My Cases (<?= e($benchStats['active_cases_count']) ?>)</a>
                 <a class="btn btn-secondary btn-sm" href="/bench/custody.php">In My Custody (<?= e($benchStats['in_my_custody_count']) ?>)</a>
                 <a class="btn btn-secondary btn-sm" href="/bench/issues.php">Temporary Issues (<?= e($benchStats['temporarily_issued_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($mvStats['incoming_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
+            </div>
+        </div>
+    </section>
+<?php elseif ($hallStats !== null): ?>
+    <section class="stats-grid" aria-label="Court Hall Summary">
+        <article class="stat-card">
+            <div class="stat-label">Incoming Files</div>
+            <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
+            <div class="stat-note">Dispatched by Bench Clerk &mdash; awaiting QR receipt</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Cases in Court Hall Custody</div>
+            <div class="stat-value"><?= e($hallStats['custody_count']) ?></div>
+            <div class="stat-note">Physical bundles currently in hall custody</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Today's Hearings</div>
+            <div class="stat-value"><?= e($hallStats['today_recorded_count']) ?></div>
+            <div class="stat-note"><?= e($hallStats['today_scheduled_count']) ?> scheduled for <?= e($hallStats['today_ist']) ?></div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Bundles Ready for Return</div>
+            <div class="stat-value"><?= e($hallStats['ready_for_return_count']) ?></div>
+            <div class="stat-note">Hearing recorded &mdash; ready to scan back to Bench Clerk</div>
+        </article>
+    </section>
+
+    <section class="panel" aria-labelledby="section-extension-title">
+        <div class="panel-header">
+            <h2 class="panel-title" id="section-extension-title">Court Hall Sitting &amp; Proceeding Operations</h2>
+            <span class="badge badge-gold">COURT HALL WORKFLOW</span>
+        </div>
+        <div class="panel-body">
+            <p>Workflow: <strong>Receive</strong> (scan arriving Bench Clerk bundle QR) &rarr; <strong>Record Hearing Outcome</strong> (Adjournment / Outcome / Authorised Disposal) &rarr; <strong>Dispatch</strong> (scan bundle QR back to concerned Bench Clerk).</p>
+            <div class="table-actions" style="margin-top: 10px;">
+                <a class="btn btn-primary btn-sm" href="/hall/custody.php">Cases in Custody (<?= e($hallStats['custody_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/hall/hearings.php">Today's Hearings</a>
+                <a class="btn btn-secondary btn-sm" href="/hall/history.php">Hearing History</a>
                 <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($mvStats['incoming_count']) ?>)</a>
                 <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
             </div>

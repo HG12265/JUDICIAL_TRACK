@@ -375,6 +375,10 @@ final class WorkflowValidationService
             throw new InvalidArgumentException('Selected destination section does not belong to the chosen active court.');
         }
 
+        if ($srcTypeCode === 'BENCH_CLERK' && ($item['case_status_code'] ?? '') === 'DISPOSED' && ($secRow['type_code'] ?? '') === 'COURT_HALL') {
+            throw new RuntimeException('Cannot issue a finally disposed case bundle to Court Hall for a fresh hearing.');
+        }
+
         $tableLabel = '';
         if ($tableId !== null) {
             $tblStmt = $pdo->prepare(

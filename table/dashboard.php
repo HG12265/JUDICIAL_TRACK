@@ -12,6 +12,7 @@ require_once dirname(__DIR__) . '/includes/services/CustodyService.php';
 require_once dirname(__DIR__) . '/includes/services/SealingService.php';
 require_once dirname(__DIR__) . '/includes/services/ScrutinyService.php';
 require_once dirname(__DIR__) . '/includes/services/BenchClerkService.php';
+require_once dirname(__DIR__) . '/includes/services/CourtHallService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -31,9 +32,11 @@ $sectionTypeCode = (string) ($active['section_type_code'] ?? '');
 $isSealingTable = $sectionTypeCode === 'SEALING';
 $isScrutinyTable = $sectionTypeCode === 'SCRUTINY';
 $isBenchTable = $sectionTypeCode === 'BENCH_CLERK';
+$isHallTable = $sectionTypeCode === 'COURT_HALL';
 $sealStats = $isSealingTable ? SealingService::getSealingDashboardStats($pdo, $authUser) : null;
 $scrutStats = $isScrutinyTable ? ScrutinyService::getScrutinyDashboardStats($pdo, $authUser) : null;
 $benchStats = $isBenchTable ? BenchClerkService::getBenchClerkDashboardStats($pdo, $authUser) : null;
+$hallStats = $isHallTable ? CourtHallService::getCourtHallDashboardStats($pdo, $authUser) : null;
 
 WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, WorkspaceNav::tableNav($authUser), [
     ['label' => 'Dashboard', 'href' => null],
@@ -50,10 +53,10 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
     </div>
     <div class="table-actions">
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')): ?>
-            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= ($isSealingTable || $isScrutinyTable || $isBenchTable) ? 'Receive File' : 'Receive (QR Scan)' ?></a>
+            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= ($isSealingTable || $isScrutinyTable || $isBenchTable || $isHallTable) ? 'Receive File' : 'Receive (QR Scan)' ?></a>
         <?php endif; ?>
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')): ?>
-            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= ($isSealingTable || $isScrutinyTable || $isBenchTable) ? 'Dispatch File' : 'Dispatch (QR Scan)' ?></a>
+            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= ($isSealingTable || $isScrutinyTable || $isBenchTable || $isHallTable) ? 'Dispatch File' : 'Dispatch (QR Scan)' ?></a>
         <?php endif; ?>
         <span class="badge <?= !empty($table['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
             <?= !empty($table['is_active']) ? 'Table Active' : 'Table Inactive' ?>
@@ -149,6 +152,32 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
             <div class="stat-label">Incoming Files</div>
             <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
             <div class="stat-note">Addressed to this Bench Clerk desk</div>
+        </article>
+    </section>
+<?php elseif ($hallStats !== null): ?>
+    <section class="stats-grid" aria-label="Court Hall Work Table Summary">
+        <article class="stat-card">
+            <div class="stat-label">Incoming Files</div>
+            <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
+            <div class="stat-note">Addressed to this Court Hall desk</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Cases in Court Hall Custody</div>
+            <div class="stat-value"><?= e($hallStats['custody_count']) ?></div>
+            <div class="stat-note">Physical bundles currently at desk</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Today's Hearings</div>
+            <div class="stat-value"><?= e($hallStats['today_recorded_count']) ?></div>
+            <div class="stat-note"><?= e($hallStats['today_scheduled_count']) ?> scheduled for <?= e($hallStats['today_ist']) ?></div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Bundles Ready for Return</div>
+            <div class="stat-value"><?= e($hallStats['ready_for_return_count']) ?></div>
+            <div class="stat-note">Ready to scan back to Bench Clerk</div>
         </article>
     </section>
 <?php else: ?>

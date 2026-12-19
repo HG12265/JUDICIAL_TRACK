@@ -819,9 +819,11 @@ PHP);
                 && $custHttp['status'] === 200 && str_contains($custHttp['body'], $c1['perm_no'])
                 && $issHttp['status'] === 200 && str_contains($issHttp['body'], 'Returned to Bench Clerk')
                 && $viewHttp['status'] === 200 && str_contains($viewHttp['body'], 'Temporary Issue')
+                && !str_contains($viewHttp['body'], 'Undefined array key')
+                && !str_contains($viewHttp['body'], 'Warning:')
                 && $t1DashHttp['status'] === 200 && str_contains($t1DashHttp['body'], 'Temporarily Issued')
                 && $t1CasesHttp['status'] === 200 && str_contains($t1CasesHttp['body'], $c2['perm_no']),
-                'P10-HTTP-03: Bench Section & Table dashboards, My Cases, In My Custody, Temporary Issues, and Case Details render HTTP 200 cleanly'
+                'P10-HTTP-03: Bench Section & Table dashboards, My Cases, In My Custody, Temporary Issues, and Case Details render HTTP 200 cleanly without PHP warnings'
             );
         } catch (Throwable $e) {
             $this->fail('Phase 10 Unexpected Exception', $e->getMessage());

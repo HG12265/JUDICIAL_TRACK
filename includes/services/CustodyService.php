@@ -409,6 +409,21 @@ final class CustodyService
         $bundleMvs = [];
         $docMvs = [];
         foreach ($all as $row) {
+            $row['source_label'] = self::buildLocationLabel(
+                $row['source_court_name'] ?? null,
+                (string) ($row['source_section_name'] ?? ''),
+                $row['source_table_name'] ?? null
+            );
+            if (($row['destination_type'] ?? '') === 'OTHER') {
+                $otherTxt = trim((string) ($row['other_destination_text'] ?? ''));
+                $row['destination_label'] = $otherTxt === '' ? 'Other' : ('Other: ' . $otherTxt);
+            } else {
+                $row['destination_label'] = self::buildLocationLabel(
+                    $row['destination_court_name'] ?? null,
+                    (string) ($row['destination_section_name'] ?? ''),
+                    $row['destination_table_name'] ?? null
+                );
+            }
             if (($row['entity_kind'] ?? '') === 'DOCUMENT') {
                 $row['document_reference'] = QrCodeService::documentReferenceForId((int) $row['document_id']);
                 $docMvs[] = $row;

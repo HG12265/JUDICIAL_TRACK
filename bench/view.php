@@ -196,6 +196,102 @@ $dashHref = WorkspaceContext::dashboardUrlForUser($authUser);
     </div>
 </section>
 
+<section class="panel" aria-labelledby="bc-hearings-title">
+    <div class="panel-header">
+        <h2 class="panel-title" id="bc-hearings-title">E2. Court Hall Hearing Proceedings &amp; Case Outcome (<?= e(count($case['hearings'] ?? [])) ?>)</h2>
+        <?php if (!empty($case['is_pending_storage']) && $case['is_pending_storage'] !== 'f'): ?>
+            <span class="badge badge-gold">DISPOSED &mdash; PENDING STORAGE</span>
+        <?php elseif (!empty($case['latest_hearing_outcome_name'])): ?>
+            <span class="badge badge-navy"><?= e($case['latest_hearing_outcome_name']) ?></span>
+        <?php endif; ?>
+    </div>
+    <div class="panel-body">
+        <?php if (!empty($case['is_pending_storage']) && $case['is_pending_storage'] !== 'f'): ?>
+            <div class="alert alert-warning" role="status">
+                <strong>Disposed &mdash; Pending Storage:</strong> Confirmed final disposal recorded on <span class="mono"><?= e($case['disposal_date'] ?? $case['latest_hearing_date'] ?? '') ?></span>. Physical archival / store room placement is handled in a future phase and is not automatically dispatched here.
+            </div>
+        <?php endif; ?>
+
+        <div class="meta-list" style="margin-bottom: 14px;">
+            <div class="meta-item">
+                <div class="meta-label">Latest Recorded Outcome</div>
+                <div class="meta-value">
+                    <?php if (!empty($case['latest_hearing_outcome_name'])): ?>
+                        <strong><?= e($case['latest_hearing_outcome_name']) ?></strong> (<?= e($case['latest_hearing_date'] ?? '') ?>)
+                    <?php else: ?>
+                        No hearing outcome recorded yet
+                    <?php endif; ?>
+                </div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Next Scheduled Hearing Date</div>
+                <div class="meta-value mono">
+                    <?php if (!empty($case['next_hearing_date'])): ?>
+                        <?= e($case['next_hearing_date']) ?>
+                    <?php elseif (!empty($case['next_hearing_date_pending']) && $case['next_hearing_date_pending'] !== 'f'): ?>
+                        Pending Fixation
+                    <?php else: ?>
+                        &mdash;
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+
+        <?php if (count($case['hearings'] ?? []) === 0): ?>
+            <p class="form-help">No Court Hall hearing proceedings have been recorded for this case yet.</p>
+        <?php else: ?>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Seq</th>
+                            <th>Actual Date</th>
+                            <th>Outcome</th>
+                            <th>Next Date</th>
+                            <th>Order Reference</th>
+                            <th>Court Hall</th>
+                            <th>Recorded By &amp; Time (IST)</th>
+                            <th>Remarks</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($case['hearings'] as $h): ?>
+                            <tr>
+                                <td class="mono">#<?= e($h['hearing_sequence']) ?></td>
+                                <td class="mono"><?= e($h['actual_hearing_date']) ?></td>
+                                <td>
+                                    <span class="badge <?= !empty($h['is_disposal_confirmed']) && $h['is_disposal_confirmed'] !== 'f' ? 'badge-gold' : 'badge-navy' ?>">
+                                        <?= e($h['outcome_name']) ?>
+                                    </span>
+                                    <?php if (!empty($h['is_disposal_confirmed']) && $h['is_disposal_confirmed'] !== 'f'): ?>
+                                        <div class="form-help">Confirmed: <?= e($h['confirmed_disposal_date'] ?? '') ?></div>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="mono">
+                                    <?php if (!empty($h['next_hearing_date'])): ?>
+                                        <?= e($h['next_hearing_date']) ?>
+                                    <?php elseif (!empty($h['next_date_pending']) && $h['next_date_pending'] !== 'f'): ?>
+                                        Pending Fixation
+                                    <?php else: ?>
+                                        &mdash;
+                                    <?php endif; ?>
+                                </td>
+                                <td class="mono"><?= e($h['order_reference'] ?? '—') ?></td>
+                                <td><?= e($h['court_hall_label']) ?></td>
+                                <td>
+                                    <?= e($h['recorded_by_name']) ?> (<span class="mono"><?= e($h['recorded_by_username']) ?></span>)
+                                    <div class="form-help mono"><?= e($h['recorded_at_ist']) ?></div>
+                                </td>
+                                <td><?= e($h['remarks'] ?? '—') ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </div>
+</section>
+
 <section class="panel" aria-labelledby="bc-docs-title">
     <div class="panel-header">
         <h2 class="panel-title" id="bc-docs-title">D. Registered Individual Documents &amp; Independent Locations (<?= e(count($case['documents'])) ?>)</h2>
@@ -302,7 +398,7 @@ $dashHref = WorkspaceContext::dashboardUrlForUser($authUser);
                         <?php foreach ($timeline['bundle_movements'] as $bm): ?>
                             <tr>
                                 <td>
-                                    <?= e($bm['source_label']) ?> &rarr; <strong><?= e($bm['destination_label']) ?></strong>
+                                    <?= e($bm['source_label'] ?? '—') ?> &rarr; <strong><?= e($bm['destination_label'] ?? '—') ?></strong>
                                     <div class="form-help"><?= e($bm['purpose_name']) ?></div>
                                 </td>
                                 <td>
@@ -319,6 +415,48 @@ $dashHref = WorkspaceContext::dashboardUrlForUser($authUser);
                                 </td>
                                 <td><span class="badge <?= $bm['movement_status_code'] === 'RECEIVED' ? 'badge-active' : 'badge-gold' ?>"><?= e($bm['movement_status_code']) ?></span></td>
                                 <td><a class="btn btn-secondary btn-sm" href="/movement/view.php?id=<?= e($bm['movement_id']) ?>">Movement Details</a></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+        <?php if (count($timeline['document_movements']) > 0): ?>
+            <h3 style="margin: 18px 0 10px; font-size: 0.95rem; color: var(--color-primary);">
+                Individual Document Movements (<?= e(count($timeline['document_movements'])) ?>)
+            </h3>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Document</th>
+                            <th>Route (Sent From &rarr; Sent To)</th>
+                            <th>Dispatched &amp; Received (IST)</th>
+                            <th>Status</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($timeline['document_movements'] as $dm): ?>
+                            <tr>
+                                <td>
+                                    <span class="mono"><?= e($dm['document_reference'] ?? '') ?></span>
+                                    <div class="form-help"><?= e($dm['document_title'] ?? '') ?></div>
+                                </td>
+                                <td>
+                                    <?= e($dm['source_label'] ?? '—') ?> &rarr; <strong><?= e($dm['destination_label'] ?? '—') ?></strong>
+                                    <div class="form-help"><?= e($dm['purpose_name']) ?></div>
+                                </td>
+                                <td>
+                                    <div>Sent: <?= e($dm['dispatching_staff_name']) ?> (<span class="mono"><?= e(CustodyService::formatKolkata((string) $dm['dispatched_at'])) ?></span>)</div>
+                                    <div class="form-help">
+                                        <?= !empty($dm['received_at'])
+                                            ? ('Received: ' . e($dm['receiving_staff_name']) . ' (' . e(CustodyService::formatKolkata((string) $dm['received_at'])) . ')')
+                                            : 'Receipt pending' ?>
+                                    </div>
+                                </td>
+                                <td><span class="badge <?= $dm['movement_status_code'] === 'RECEIVED' ? 'badge-active' : 'badge-gold' ?>"><?= e($dm['movement_status_code']) ?></span></td>
+                                <td><a class="btn btn-secondary btn-sm" href="/movement/view.php?id=<?= e($dm['movement_id']) ?>">Movement Details</a></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
