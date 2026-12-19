@@ -281,26 +281,6 @@
                     if (item.responsible_bench_label) {
                         addMetaRow('Responsible Bench Clerk', item.responsible_bench_label);
                     }
-                    if (item.case_status_name) {
-                        var statusStr = item.case_status_name;
-                        if (item.is_pending_storage) {
-                            statusStr += ' (Pending Storage)';
-                        }
-                        addMetaRow('Case Lifecycle Status', statusStr);
-                    }
-                    if (item.latest_hearing_label) {
-                        addMetaRow('Latest Hearing Outcome', item.latest_hearing_label);
-                    }
-                    if (item.next_hearing_label) {
-                        addMetaRow('Next Hearing Date', item.next_hearing_label);
-                    }
-                    if (mode === 'dispatch') {
-                        if (item.current_visit_hearing_outcome_name) {
-                            addMetaRow('Current Visit Hearing', 'Recorded: ' + item.current_visit_hearing_outcome_name);
-                        } else if (payload.actor && payload.actor.section_type_code === 'COURT_HALL') {
-                            addMetaRow('Current Visit Hearing', 'No hearing recorded on this visit (Administrative Return)');
-                        }
-                    }
                 } else {
                     addMetaRow('Document Reference', item.document_reference || '—');
                     addMetaRow('Document Type', item.document_type_name || '—');

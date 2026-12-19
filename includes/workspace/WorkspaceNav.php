@@ -45,8 +45,6 @@ final class WorkspaceNav
                 ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'],
             ];
             $groups['Monitoring'] = [
-                ['key' => 'hall_hearings', 'label' => 'Court Hearings', 'href' => '/hall/hearings.php', 'icon' => '&#9200;'],
-                ['key' => 'hall_history', 'label' => 'Hearing History', 'href' => '/hall/history.php', 'icon' => '&#9776;'],
                 ['key' => 'activity', 'label' => 'Court Activity', 'href' => '/court/activity/index.php', 'icon' => '&#9776;'],
             ];
         }
@@ -76,6 +74,9 @@ final class WorkspaceNav
                 $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
             }
             $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
+            if ($sectionTypeCode === 'COURT_HALL') {
+                $mvItems[] = ['key' => 'mv_custody', 'label' => 'In My Custody', 'href' => '/movement/custody.php', 'icon' => '&#9745;'];
+            }
             $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
             $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
             return ['title' => 'File Movement', 'items' => $mvItems];
@@ -104,6 +105,9 @@ final class WorkspaceNav
                 $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
             }
             $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
+            if ($sectionTypeCode === 'COURT_HALL') {
+                $mvItems[] = ['key' => 'mv_custody', 'label' => 'In My Custody', 'href' => '/movement/custody.php', 'icon' => '&#9745;'];
+            }
             $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
             $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
             return ['title' => 'File Movement', 'items' => $mvItems];
@@ -128,6 +132,9 @@ final class WorkspaceNav
                 $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
             }
             $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
+            if ($sectionTypeCode === 'COURT_HALL') {
+                $mvItems[] = ['key' => 'mv_custody', 'label' => 'In My Custody', 'href' => '/movement/custody.php', 'icon' => '&#9745;'];
+            }
             $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
             $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
             return ['title' => 'File Movement', 'items' => $mvItems];
@@ -166,10 +173,6 @@ final class WorkspaceNav
                     ['key' => 'bench_custody', 'label' => 'In My Custody', 'href' => '/bench/custody.php', 'icon' => '&#9745;'],
                     ['key' => 'bench_issues', 'label' => 'Temporary Issues', 'href' => '/bench/issues.php', 'icon' => '&#8644;'],
                 ],
-                'Court Hearings' => [
-                    ['key' => 'hall_hearings', 'label' => 'Scheduled Hearings', 'href' => '/hall/hearings.php', 'icon' => '&#9200;'],
-                    ['key' => 'hall_history', 'label' => 'Hearing History', 'href' => '/hall/history.php', 'icon' => '&#9776;'],
-                ],
             ];
         } elseif ($typeCode === 'COURT_HALL') {
             $groups = [
@@ -177,12 +180,7 @@ final class WorkspaceNav
                     ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/section/dashboard.php', 'icon' => '&#9638;'],
                     ['key' => 'details', 'label' => 'My Section', 'href' => '/section/details.php', 'icon' => '&#9635;'],
                     ['key' => 'tables', 'label' => 'Physical Work Tables', 'href' => '/section/tables.php', 'icon' => '&#9707;'],
-                    ['key' => 'staff', 'label' => 'Section Staff Directory', 'href' => '/section/staff.php', 'icon' => '&#9823;'],
-                ],
-                'Case Management' => [
-                    ['key' => 'hall_custody', 'label' => 'Cases in Custody', 'href' => '/hall/custody.php', 'icon' => '&#9745;'],
-                    ['key' => 'hall_hearings', 'label' => "Today's Hearings", 'href' => '/hall/hearings.php', 'icon' => '&#9200;'],
-                    ['key' => 'hall_history', 'label' => 'Hearing History', 'href' => '/hall/history.php', 'icon' => '&#9776;'],
+                    ['key' => 'staff', 'label' => 'Staff Directory', 'href' => '/section/staff.php', 'icon' => '&#9823;'],
                 ],
             ];
         } else {
@@ -228,10 +226,6 @@ final class WorkspaceNav
                     ['key' => 'bench_custody', 'label' => 'In My Custody', 'href' => '/bench/custody.php', 'icon' => '&#9745;'],
                     ['key' => 'bench_issues', 'label' => 'Temporary Issues', 'href' => '/bench/issues.php', 'icon' => '&#8644;'],
                 ],
-                'Court Hearings' => [
-                    ['key' => 'hall_hearings', 'label' => 'Scheduled Hearings', 'href' => '/hall/hearings.php', 'icon' => '&#9200;'],
-                    ['key' => 'hall_history', 'label' => 'Hearing History', 'href' => '/hall/history.php', 'icon' => '&#9776;'],
-                ],
             ];
         } elseif ($typeCode === 'COURT_HALL') {
             $groups = [
@@ -239,11 +233,6 @@ final class WorkspaceNav
                     ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/table/dashboard.php', 'icon' => '&#9638;'],
                     ['key' => 'details', 'label' => 'My Work Table', 'href' => '/table/details.php', 'icon' => '&#9707;'],
                     ['key' => 'assignment', 'label' => 'My Assignment', 'href' => '/table/assignment.php', 'icon' => '&#9823;'],
-                ],
-                'Case Management' => [
-                    ['key' => 'hall_custody', 'label' => 'Cases in Custody', 'href' => '/hall/custody.php', 'icon' => '&#9745;'],
-                    ['key' => 'hall_hearings', 'label' => "Today's Hearings", 'href' => '/hall/hearings.php', 'icon' => '&#9200;'],
-                    ['key' => 'hall_history', 'label' => 'Hearing History', 'href' => '/hall/history.php', 'icon' => '&#9776;'],
                 ],
             ];
         } else {
@@ -299,6 +288,9 @@ final class WorkspaceNav
                 $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
             }
             $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
+            if ($sectionTypeCode === 'COURT_HALL') {
+                $mvItems[] = ['key' => 'mv_custody', 'label' => 'In My Custody', 'href' => '/movement/custody.php', 'icon' => '&#9745;'];
+            }
             $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
             $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
             return ['title' => 'File Movement', 'items' => $mvItems];

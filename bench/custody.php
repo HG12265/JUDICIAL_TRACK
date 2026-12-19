@@ -77,7 +77,6 @@ WorkspaceLayout::begin('In My Custody — Bench Clerk', 'bench_custody', $authUs
                             <th>Bundle Reference</th>
                             <th>Verified Custody Location</th>
                             <th>Document Presence</th>
-                            <th>Hearing / Lifecycle</th>
                             <th>Last Receipt (IST)</th>
                             <th>Movement Status</th>
                             <th>Actions</th>
@@ -96,18 +95,6 @@ WorkspaceLayout::begin('In My Custody — Bench Clerk', 'bench_custody', $authUs
                                     <?= e($row['in_bundle_docs']) ?> / <?= e($row['total_docs']) ?> in bundle
                                     <?php if ((int) $row['detached_docs'] > 0): ?>
                                         <div class="form-help"><?= e($row['detached_docs']) ?> detached/absent</div>
-                                    <?php endif; ?>
-                                </td>
-                                <td>
-                                    <?php if (!empty($row['is_pending_storage']) && $row['is_pending_storage'] !== 'f'): ?>
-                                        <span class="badge badge-gold">Disposed &mdash; Pending Storage</span>
-                                    <?php elseif (!empty($row['latest_hearing_outcome_name'])): ?>
-                                        <div><strong><?= e($row['latest_hearing_outcome_name']) ?></strong></div>
-                                        <?php if (!empty($row['next_hearing_date'])): ?>
-                                            <div class="form-help">Next: <span class="mono"><?= e($row['next_hearing_date']) ?></span></div>
-                                        <?php endif; ?>
-                                    <?php else: ?>
-                                        <span class="badge badge-navy"><?= e($row['case_status_name']) ?></span>
                                     <?php endif; ?>
                                 </td>
                                 <td class="mono"><?= e(CustodyService::formatKolkata($row['last_verified_at'] ?? null)) ?></td>

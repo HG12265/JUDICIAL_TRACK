@@ -182,7 +182,6 @@ final class WorkspaceLayout
 <script src="/assets/vendor/qr-decoder/jsQR.js" defer></script>
 <script src="/assets/js/qr-scanner.js" defer></script>
 <script src="/assets/js/movement.js" defer></script>
-<script src="/assets/js/court-hall.js" defer></script>
 </body>
 </html>
         <?php

@@ -52,6 +52,7 @@ SELECT r.role_id, p.permission_id
 FROM roles r
 CROSS JOIN permissions p
 WHERE r.role_code = 'SUPER_ADMIN'
+  AND p.permission_code NOT IN ('HEARING_RECORD', 'CASE_FINAL_DISPOSAL_CONFIRM')
 ON CONFLICT (role_id, permission_id) DO NOTHING;
 
 INSERT INTO role_permissions (role_id, permission_id)

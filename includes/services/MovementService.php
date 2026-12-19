@@ -70,7 +70,7 @@ final class MovementService
             if ($kind === 'CASE_BUNDLE') {
                 $bStmt = $pdo->prepare(
                     "SELECT cb.*, c.original_court_id, c.current_court_id, c.intended_sealing_section_id,
-                            c.temporary_case_number, c.permanent_case_number, c.case_status_code,
+                            c.temporary_case_number, c.permanent_case_number,
                             c.responsible_bench_section_id, c.responsible_bench_table_id
                      FROM case_bundles cb
                      JOIN cases c ON c.case_id = cb.case_id

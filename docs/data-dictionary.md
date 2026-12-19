@@ -149,10 +149,12 @@ Scrutiny (Sheristadar) verification ledger, immutable per-document physical veri
 - `temporary_issues`: Lifecycle tracker for temporary physical bundle issues (`OUTBOUND_IN_TRANSIT`, `RECEIVED_AT_DESTINATION`, `RETURN_IN_TRANSIT`, `RETURNED_TO_BENCH_CLERK`) linking `outbound_movement_id`, `outbound_receipt_id`, `return_movement_id`, and `return_receipt_id` to `responsible_bench_section_id`/`responsible_bench_table_id`. `uq_temporary_issues_one_open_per_bundle` prevents overlapping open temporary issues per bundle, and `trg_temporary_issues_no_delete` preserves completed return history.
 - `movements`: Extended with `expected_return_section_id` and `expected_return_table_id` for validated temporary return routing.
 
-### `hearing_outcomes` and `case_hearings` (Migration `020_phase11_court_hall_hearings.sql`)
-- `hearing_outcomes`: Reference classifications (`ADJOURNED`, `FURTHER_PROCEEDINGS_PENDING`, `JUDGMENT_RESERVED`, `FINAL_DISPOSAL`, `RETURNED_WITHOUT_HEARING`).
-- `case_hearings`: Immutable Court Hall proceeding log preserving every hearing occurrence `(case_id, hearing_sequence)`, linked to `bundle_id`, `temporary_issue_id`, `movement_receipt_id`, court-scoped Court Hall section/work table, responsible Bench Clerk scope, actual hearing date, next hearing date or `next_date_pending`, optional `order_reference`, authorised disposal confirmation fields (`uq_case_hearings_one_confirmed_disposal`), optional `supersedes_hearing_id` for auditable amendments, and `submission_token` idempotency guard (`trg_case_hearings_immutable` prohibits `UPDATE`/`DELETE`).
-- `cases`: Extended with `latest_hearing_id`, `latest_hearing_date`, `latest_hearing_outcome_code`, `next_hearing_date`, `next_hearing_date_pending`, and `is_pending_storage` summary columns.
+### `hearing_outcomes` and `case_hearings` (Migration `020_phase11_court_hall_hearings.sql` — Deactivated by `021_phase11_corr_deactivate_hearing_features.sql`)
+- **Status: `LEGACY_INACTIVE` (Phase 11 Correction).** Judicial hearing management was removed from active application workflows; all tables, rows, and triggers remain preserved non-destructively for historical integrity.
+- `hearing_outcomes`: All 5 seeded rows set to `is_active = FALSE` in Migration `021`.
+- `case_hearings`: Append-only table preserved intact (`trg_case_hearings_immutable` active); no active code reads or writes this table.
+- `cases` columns (`latest_hearing_id`, `latest_hearing_date`, `latest_hearing_outcome_code`, `next_hearing_date`, `next_hearing_date_pending`, `is_pending_storage`): Marked `LEGACY_INACTIVE`; no active code reads or updates them.
+- RBAC permissions `HEARING_RECORD` and `CASE_FINAL_DISPOSAL_CONFIRM`: Revoked from all active `role_permissions` entries in Migration `021`.
 
 ### `custody_history`
 Append-only ledger of verified custody events (`INITIAL_REGISTRATION`, `RECEIPT_ACKNOWLEDGED`, `RETURN_VERIFIED`, `STORAGE_ASSIGNED`, `STORAGE_RETRIEVED`, `INTER_COURT_TRANSFER_ACCEPTED`).

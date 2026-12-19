@@ -63,7 +63,6 @@ WorkspaceLayout::begin('My Cases — Bench Clerk', 'bench_cases', $authUser, Wor
             <select class="form-select" name="case_status" style="max-width: 190px;">
                 <option value="">All Case Statuses</option>
                 <option value="ACTIVE_PENDING" <?= $caseStatus === 'ACTIVE_PENDING' ? 'selected' : '' ?>>Active / Pending</option>
-                <option value="DISPOSED" <?= $caseStatus === 'DISPOSED' ? 'selected' : '' ?>>Disposed (Pending Storage)</option>
             </select>
             <select class="form-select" name="movement_filter" style="max-width: 210px;">
                 <option value="">All Custody &amp; Movement States</option>
@@ -93,7 +92,6 @@ WorkspaceLayout::begin('My Cases — Bench Clerk', 'bench_cases', $authUser, Wor
                             <th>Bundle Reference</th>
                             <th>Documents</th>
                             <th>Current Location</th>
-                            <th>Hearing / Next Date</th>
                             <th>Movement Status</th>
                             <th>Case Status</th>
                             <th>Actions</th>
@@ -116,19 +114,6 @@ WorkspaceLayout::begin('My Cases — Bench Clerk', 'bench_cases', $authUser, Wor
                                     <?php endif; ?>
                                 </td>
                                 <td>
-                                    <?php if (!empty($row['latest_hearing_outcome_name'])): ?>
-                                        <div><strong><?= e($row['latest_hearing_outcome_name']) ?></strong></div>
-                                        <div class="form-help mono"><?= e($row['latest_hearing_date'] ?? '') ?></div>
-                                    <?php else: ?>
-                                        <span class="form-help">No hearings yet</span>
-                                    <?php endif; ?>
-                                    <?php if (!empty($row['next_hearing_date'])): ?>
-                                        <div class="form-help">Next: <span class="mono"><?= e($row['next_hearing_date']) ?></span></div>
-                                    <?php elseif (!empty($row['next_hearing_date_pending']) && $row['next_hearing_date_pending'] !== 'f'): ?>
-                                        <div class="form-help">Next: Pending Fixation</div>
-                                    <?php endif; ?>
-                                </td>
-                                <td>
                                     <?php
                                     $mvCls = match ((string) $row['current_movement_status']) {
                                         'IN_TRANSIT', 'DISPATCHED_EXTERNAL' => 'badge-gold',
@@ -139,14 +124,7 @@ WorkspaceLayout::begin('My Cases — Bench Clerk', 'bench_cases', $authUser, Wor
                                         <?= e($row['current_movement_status'] === 'IN_TRANSIT' ? 'IN TRANSIT' : $row['current_movement_status']) ?>
                                     </span>
                                 </td>
-                                <td>
-                                    <span class="badge <?= ($row['case_status_code'] ?? '') === 'DISPOSED' ? 'badge-gold' : 'badge-navy' ?>">
-                                        <?= e($row['case_status_name']) ?>
-                                    </span>
-                                    <?php if (!empty($row['is_pending_storage']) && $row['is_pending_storage'] !== 'f'): ?>
-                                        <div class="form-help">Pending Storage</div>
-                                    <?php endif; ?>
-                                </td>
+                                <td><span class="badge badge-navy"><?= e($row['case_status_name']) ?></span></td>
                                 <td class="table-actions">
                                     <a class="btn btn-secondary btn-sm" href="/bench/view.php?id=<?= e($row['case_id']) ?>">Details</a>
                                 </td>

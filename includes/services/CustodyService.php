@@ -437,4 +437,103 @@ final class CustodyService
             'document_movements' => $docMvs,
         ];
     }
+
+    /**
+     * Strictly scoped paginated listing of physical case bundles currently held in the actor's verified custody.
+     * Excludes bundles that are IN_TRANSIT or DISPATCHED_EXTERNAL.
+     *
+     * @param array<string, mixed> $authUser
+     * @return array{rows: array<int, array<string, mixed>>, total: int, page: int, per_page: int, total_pages: int}
+     */
+    public static function listBundlesInCustodyPaginated(
+        PDO $pdo,
+        array $authUser,
+        string $search = '',
+        int $page = 1,
+        int $perPage = 15
+    ): array {
+        $ctx = self::assertMonitoringContext($authUser);
+        $role = $ctx['role_code'];
+
+        $where = ["cb.current_movement_status NOT IN ('IN_TRANSIT', 'DISPATCHED_EXTERNAL')"];
+        $params = [];
+
+        if ($role === 'COURT_ADMIN') {
+            $where[] = 'csec.court_id = :cid';
+            $params[':cid'] = (int) $ctx['court_id'];
+        } elseif ($role === 'TABLE_STAFF' && $ctx['table_id'] !== null) {
+            $where[] = 'cb.current_section_id = :sid AND cb.current_table_id = :tid';
+            $params[':sid'] = (int) $ctx['section_id'];
+            $params[':tid'] = (int) $ctx['table_id'];
+        } elseif ($role !== 'SUPER_ADMIN') {
+            $where[] = 'cb.current_section_id = :sid';
+            $params[':sid'] = (int) $ctx['section_id'];
+        }
+
+        $cleanSearch = trim($search);
+        if ($cleanSearch !== '') {
+            $where[] = '(COALESCE(c.permanent_case_number, \'\') ILIKE :q OR c.temporary_case_number ILIKE :q OR cb.bundle_reference_number ILIKE :q)';
+            $params[':q'] = '%' . $cleanSearch . '%';
+        }
+
+        $fromSql = "FROM case_bundles cb
+                    JOIN cases c ON c.case_id = cb.case_id
+                    JOIN sections csec ON csec.section_id = cb.current_section_id
+                    LEFT JOIN courts ccrt ON ccrt.court_id = csec.court_id
+                    LEFT JOIN section_tables ctbl ON ctbl.table_id = cb.current_table_id
+                    LEFT JOIN sections bsec ON bsec.section_id = c.responsible_bench_section_id
+                    LEFT JOIN courts bcrt ON bcrt.court_id = bsec.court_id
+                    LEFT JOIN section_tables btbl ON btbl.table_id = c.responsible_bench_table_id
+                    WHERE " . implode(' AND ', $where);
+
+        $cntStmt = $pdo->prepare('SELECT COUNT(*) ' . $fromSql);
+        $cntStmt->execute($params);
+        $total = (int) $cntStmt->fetchColumn();
+
+        $perPage = max(5, min(100, $perPage));
+        $totalPages = max(1, (int) ceil($total / $perPage));
+        $page = max(1, min($totalPages, $page));
+        $offset = ($page - 1) * $perPage;
+
+        $dataSql = "SELECT cb.bundle_id, cb.case_id, cb.bundle_reference_number,
+                           cb.current_movement_status, cb.last_verified_at,
+                           c.permanent_case_number, c.temporary_case_number, c.case_type,
+                           ccrt.court_name AS custody_court_name, csec.section_name AS custody_section_name, ctbl.table_name AS custody_table_name,
+                           bcrt.court_name AS bench_court_name, bsec.section_name AS bench_section_name, btbl.table_name AS bench_table_name,
+                           (SELECT COUNT(*) FROM documents d WHERE d.bundle_id = cb.bundle_id) AS total_docs,
+                           (SELECT COUNT(*) FROM documents d WHERE d.bundle_id = cb.bundle_id AND d.physical_presence_status IN ('IN_BUNDLE', 'RETURNED_TO_BUNDLE')) AS in_bundle_docs,
+                           (SELECT COUNT(*) FROM documents d WHERE d.bundle_id = cb.bundle_id AND d.physical_presence_status NOT IN ('IN_BUNDLE', 'RETURNED_TO_BUNDLE')) AS detached_docs
+                    $fromSql
+                    ORDER BY cb.last_verified_at DESC NULLS LAST, cb.bundle_id DESC
+                    LIMIT :lim OFFSET :off";
+
+        $stmt = $pdo->prepare($dataSql);
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v, is_int($v) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->bindValue(':lim', $perPage, PDO::PARAM_INT);
+        $stmt->bindValue(':off', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll();
+
+        foreach ($rows as &$r) {
+            $r['custody_label'] = self::buildLocationLabel(
+                $r['custody_court_name'] ?? null,
+                (string) ($r['custody_section_name'] ?? 'Unassigned'),
+                $r['custody_table_name'] ?? null
+            );
+            $r['responsible_bench_label'] = !empty($r['bench_section_name'])
+                ? self::buildLocationLabel($r['bench_court_name'] ?? null, (string) $r['bench_section_name'], $r['bench_table_name'] ?? null)
+                : null;
+        }
+        unset($r);
+
+        return [
+            'rows'        => $rows,
+            'total'       => $total,
+            'page'        => $page,
+            'per_page'    => $perPage,
+            'total_pages' => $totalPages,
+        ];
+    }
 }

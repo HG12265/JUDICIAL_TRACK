@@ -851,7 +851,6 @@ final class BenchClerkService
         $fromSql = "FROM cases c
                     JOIN case_statuses cs ON cs.status_code = c.case_status_code
                     JOIN case_bundles cb ON cb.case_id = c.case_id
-                    LEFT JOIN hearing_outcomes ho_lat ON ho_lat.outcome_code = c.latest_hearing_outcome_code
                     LEFT JOIN sections csec ON csec.section_id = cb.current_section_id
                     LEFT JOIN courts ccrt ON ccrt.court_id = csec.court_id
                     LEFT JOIN section_tables ctbl ON ctbl.table_id = cb.current_table_id
@@ -870,9 +869,6 @@ final class BenchClerkService
 
         $dataSql = "SELECT c.case_id, c.permanent_case_number, c.temporary_case_number, c.case_type,
                            c.case_status_code, cs.status_name AS case_status_name,
-                           c.latest_hearing_id, c.latest_hearing_date, c.latest_hearing_outcome_code,
-                           ho_lat.outcome_name AS latest_hearing_outcome_name,
-                           c.next_hearing_date, c.next_hearing_date_pending, c.is_pending_storage,
                            cb.bundle_id, cb.bundle_reference_number, cb.current_section_id, cb.current_table_id,
                            cb.current_movement_status, cb.last_verified_at,
                            ccrt.court_name AS custody_court_name, csec.section_name AS custody_section_name, ctbl.table_name AS custody_table_name,
@@ -964,8 +960,6 @@ final class BenchClerkService
 
         $fromSql = "FROM case_bundles cb
                     JOIN cases c ON c.case_id = cb.case_id
-                    JOIN case_statuses cs ON cs.status_code = c.case_status_code
-                    LEFT JOIN hearing_outcomes ho_lat ON ho_lat.outcome_code = c.latest_hearing_outcome_code
                     LEFT JOIN sections csec ON csec.section_id = cb.current_section_id
                     LEFT JOIN courts ccrt ON ccrt.court_id = csec.court_id
                     LEFT JOIN section_tables ctbl ON ctbl.table_id = cb.current_table_id
@@ -982,9 +976,6 @@ final class BenchClerkService
 
         $dataSql = "SELECT cb.bundle_id, cb.case_id, cb.bundle_reference_number, cb.current_movement_status, cb.last_verified_at,
                            c.permanent_case_number, c.temporary_case_number, c.case_type,
-                           c.case_status_code, cs.status_name AS case_status_name, c.is_pending_storage,
-                           c.latest_hearing_date, c.next_hearing_date, c.next_hearing_date_pending,
-                           ho_lat.outcome_name AS latest_hearing_outcome_name,
                            ccrt.court_name AS custody_court_name, csec.section_name AS custody_section_name, ctbl.table_name AS custody_table_name,
                            (SELECT COUNT(*) FROM documents d WHERE d.bundle_id = cb.bundle_id) AS total_docs,
                            (SELECT COUNT(*) FROM documents d WHERE d.bundle_id = cb.bundle_id AND d.physical_presence_status IN ('IN_BUNDLE', 'RETURNED_TO_BUNDLE')) AS in_bundle_docs,
@@ -1137,7 +1128,6 @@ final class BenchClerkService
 
         $stmt = $pdo->prepare(
             "SELECT c.*, cs.status_name AS case_status_name,
-                    ho_lat.outcome_name AS latest_hearing_outcome_name,
                     oc.court_name AS original_court_name, cc.court_name AS responsible_court_name,
                     bsec.section_name AS responsible_bench_section_name, bsec.section_code AS responsible_bench_section_code,
                     btbl.table_name AS responsible_bench_table_name, btbl.table_code AS responsible_bench_table_code,
@@ -1150,7 +1140,6 @@ final class BenchClerkService
                     q.qr_status AS bundle_qr_status, q.label_affixed AS bundle_label_affixed
              FROM cases c
              JOIN case_statuses cs ON cs.status_code = c.case_status_code
-             LEFT JOIN hearing_outcomes ho_lat ON ho_lat.outcome_code = c.latest_hearing_outcome_code
              JOIN courts oc ON oc.court_id = c.original_court_id
              JOIN courts cc ON cc.court_id = c.current_court_id
              JOIN case_bundles cb ON cb.case_id = c.case_id
@@ -1283,36 +1272,6 @@ final class BenchClerkService
 
         $timeline = CustodyService::getCaseMovementTimeline($pdo, $caseId);
 
-        $hStmt = $pdo->prepare(
-            "SELECT ch.hearing_id, ch.hearing_sequence, ch.actual_hearing_date,
-                    ch.outcome_code, ho.outcome_name, ch.next_hearing_date, ch.next_date_pending,
-                    ch.remarks, ch.order_reference, ch.is_disposal_confirmed,
-                    ch.confirmed_disposal_date, ch.recorded_at,
-                    hsec.section_name AS hall_section_name, htbl.table_name AS hall_table_name,
-                    hcrt.court_name AS hall_court_name,
-                    rst.full_name AS recorded_by_name, ru.username AS recorded_by_username
-             FROM case_hearings ch
-             JOIN hearing_outcomes ho ON ho.outcome_code = ch.outcome_code
-             JOIN sections hsec ON hsec.section_id = ch.court_hall_section_id
-             JOIN courts hcrt ON hcrt.court_id = hsec.court_id
-             LEFT JOIN section_tables htbl ON htbl.table_id = ch.court_hall_table_id
-             JOIN staff rst ON rst.staff_id = ch.recorded_by_staff_id
-             JOIN users ru ON ru.user_id = ch.recorded_by_user_id
-             WHERE ch.case_id = :cid
-             ORDER BY ch.hearing_sequence ASC, ch.hearing_id ASC"
-        );
-        $hStmt->execute([':cid' => $caseId]);
-        $hearings = $hStmt->fetchAll();
-        foreach ($hearings as &$h) {
-            $h['court_hall_label'] = CustodyService::buildLocationLabel(
-                $h['hall_court_name'] ?? null,
-                (string) ($h['hall_section_name'] ?? ''),
-                $h['hall_table_name'] ?? null
-            );
-            $h['recorded_at_ist'] = CustodyService::formatKolkata((string) $h['recorded_at']);
-        }
-        unset($h);
-
         $row['case_type_label'] = CaseRegistrationService::SUPPORTED_CASE_TYPES[$row['case_type']] ?? (string) $row['case_type'];
         $row['custody_label'] = CustodyService::buildLocationLabel(
             $row['custody_court_name'] ?? null,
@@ -1329,7 +1288,6 @@ final class BenchClerkService
         $row['responsibility_history'] = $respHistory;
         $row['active_movement'] = $activeMv;
         $row['movement_timeline'] = $timeline;
-        $row['hearings'] = $hearings;
         $row['viewer_mode'] = $viewer['mode'];
         $row['can_dispatch_now'] = in_array($viewer['mode'], ['SECTION_STAFF', 'TABLE_STAFF'], true)
             && !in_array((string) $row['current_movement_status'], ['IN_TRANSIT', 'DISPATCHED_EXTERNAL'], true)

@@ -352,10 +352,6 @@ final class QrScannerService
         if ($kind === 'CASE_BUNDLE') {
             $stmt = $pdo->prepare(
                 "SELECT c.case_id, c.temporary_case_number, c.permanent_case_number, c.case_type, c.case_title,
-                        c.case_status_code, cstat.status_name AS case_status_name,
-                        c.latest_hearing_id, c.latest_hearing_date, c.latest_hearing_outcome_code,
-                        ho_lat.outcome_name AS latest_hearing_outcome_name,
-                        c.next_hearing_date, c.next_hearing_date_pending, c.is_pending_storage,
                         c.original_court_id, c.current_court_id, c.intended_sealing_section_id, c.registered_section_id,
                         c.responsible_bench_section_id, c.responsible_bench_table_id,
                         bsec.section_name AS responsible_bench_section_name, btbl.table_name AS responsible_bench_table_name,
@@ -371,19 +367,9 @@ final class QrScannerService
                         cs.court_id AS custody_court_id, cs.court_name AS custody_court_name,
                         sec.section_name AS custody_section_name, tbl.table_name AS custody_table_name,
                         st.full_name AS custodian_full_name,
-                        (SELECT COUNT(*) FROM documents d WHERE d.bundle_id = cb.bundle_id) AS document_count,
-                        (SELECT ho_v.outcome_name
-                         FROM temporary_issues ti_v
-                         JOIN case_hearings ch_v ON ch_v.temporary_issue_id = ti_v.temporary_issue_id
-                         JOIN hearing_outcomes ho_v ON ho_v.outcome_code = ch_v.outcome_code
-                         WHERE ti_v.bundle_id = cb.bundle_id
-                           AND ti_v.issue_status = 'RECEIVED_AT_DESTINATION'
-                         ORDER BY ch_v.hearing_id DESC
-                         LIMIT 1) AS current_visit_hearing_outcome_name
+                        (SELECT COUNT(*) FROM documents d WHERE d.bundle_id = cb.bundle_id) AS document_count
                  FROM case_bundles cb
                  JOIN cases c ON c.case_id = cb.case_id
-                 JOIN case_statuses cstat ON cstat.status_code = c.case_status_code
-                 LEFT JOIN hearing_outcomes ho_lat ON ho_lat.outcome_code = c.latest_hearing_outcome_code
                  JOIN courts rc ON rc.court_id = cb.responsible_court_id
                  LEFT JOIN sections bsec ON bsec.section_id = c.responsible_bench_section_id
                  LEFT JOIN section_tables btbl ON btbl.table_id = c.responsible_bench_table_id
@@ -426,12 +412,6 @@ final class QrScannerService
             $row['responsible_bench_label'] = !empty($row['responsible_bench_section_name'])
                 ? self::buildLocationLabel((string) $row['responsible_court_name'], (string) $row['responsible_bench_section_name'], $row['responsible_bench_table_name'] ?? null)
                 : null;
-            $row['latest_hearing_label'] = !empty($row['latest_hearing_outcome_name'])
-                ? ((string) $row['latest_hearing_outcome_name'] . (!empty($row['latest_hearing_date']) ? ' on ' . (string) $row['latest_hearing_date'] : ''))
-                : null;
-            $row['next_hearing_label'] = !empty($row['next_hearing_date'])
-                ? (string) $row['next_hearing_date']
-                : (!empty($row['next_hearing_date_pending']) ? 'Pending Fixation' : null);
             return $row;
         }
 
