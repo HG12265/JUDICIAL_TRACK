@@ -12,6 +12,7 @@ require_once dirname(__DIR__) . '/includes/services/CustodyService.php';
 require_once dirname(__DIR__) . '/includes/services/SealingService.php';
 require_once dirname(__DIR__) . '/includes/services/ScrutinyService.php';
 require_once dirname(__DIR__) . '/includes/services/BenchClerkService.php';
+require_once dirname(__DIR__) . '/includes/services/CopyDocumentService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -49,8 +50,9 @@ $typeCode = (string) ($section['type_code'] ?? '');
 $sealStats = $typeCode === 'SEALING' ? SealingService::getSealingDashboardStats($pdo, $authUser) : null;
 $scrutStats = $typeCode === 'SCRUTINY' ? ScrutinyService::getScrutinyDashboardStats($pdo, $authUser) : null;
 $benchStats = $typeCode === 'BENCH_CLERK' ? BenchClerkService::getBenchClerkDashboardStats($pdo, $authUser) : null;
+$copyStats = $typeCode === 'COPY' ? CopyDocumentService::getCopyDashboardStats($pdo, $authUser) : null;
 $isCourtHall = $typeCode === 'COURT_HALL';
-$isWorkflowStage = in_array($typeCode, ['SEALING', 'SCRUTINY', 'BENCH_CLERK', 'COURT_HALL'], true);
+$isWorkflowStage = in_array($typeCode, ['SEALING', 'SCRUTINY', 'BENCH_CLERK', 'COURT_HALL', 'COPY'], true);
 $readinessText = $typeCapabilities[$typeCode] ?? 'Configured section workspace ready for future operational modules.';
 
 WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, WorkspaceNav::sectionNav($authUser), [
@@ -68,10 +70,10 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
     </div>
     <div class="table-actions">
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')): ?>
-            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= $isCourtHall ? 'Receive' : ($isWorkflowStage ? 'Receive File' : 'Receive (QR Scan)') ?></a>
+            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= ($isCourtHall || $copyStats !== null) ? 'Receive' : ($isWorkflowStage ? 'Receive File' : 'Receive (QR Scan)') ?></a>
         <?php endif; ?>
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')): ?>
-            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= $isCourtHall ? 'Dispatch' : ($isWorkflowStage ? 'Dispatch File' : 'Dispatch (QR Scan)') ?></a>
+            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= ($isCourtHall || $copyStats !== null) ? 'Dispatch' : ($isWorkflowStage ? 'Dispatch File' : 'Dispatch (QR Scan)') ?></a>
         <?php endif; ?>
         <span class="badge <?= !empty($section['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
             <?= !empty($section['is_active']) ? 'Section Active' : 'Section Inactive' ?>
@@ -223,6 +225,42 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
                 <a class="btn btn-secondary btn-sm" href="/bench/custody.php">In My Custody (<?= e($benchStats['in_my_custody_count']) ?>)</a>
                 <a class="btn btn-secondary btn-sm" href="/bench/issues.php">Temporary Issues (<?= e($benchStats['temporarily_issued_count']) ?>)</a>
                 <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($mvStats['incoming_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
+            </div>
+        </div>
+    </section>
+<?php elseif ($copyStats !== null): ?>
+    <section class="stats-grid" aria-label="Copy Section Document Movement Summary">
+        <article class="stat-card">
+            <div class="stat-label">Incoming Documents</div>
+            <div class="stat-value"><?= e($copyStats['incoming_docs_count']) ?></div>
+            <div class="stat-note">Pending individual document QR receipt</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Documents in Current Custody</div>
+            <div class="stat-value"><?= e($copyStats['custody_docs_count']) ?></div>
+            <div class="stat-note">Individual documents currently held here</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Dispatched Documents in Transit</div>
+            <div class="stat-value"><?= e($copyStats['dispatched_docs_count']) ?></div>
+            <div class="stat-note">Return dispatches awaiting Bench Clerk receipt</div>
+        </article>
+    </section>
+
+    <section class="panel" aria-labelledby="section-extension-title">
+        <div class="panel-header">
+            <h2 class="panel-title" id="section-extension-title">Physical Document Movement</h2>
+            <span class="badge badge-gold">COPY SECTION TRACKING</span>
+        </div>
+        <div class="panel-body">
+            <p>Workflow: <strong>Receive</strong> (scan incoming document QR) &rarr; <strong>Hold in Current Custody</strong> &rarr; <strong>Dispatch</strong> (scan document QR back to concerned Bench Clerk).</p>
+            <div class="table-actions" style="margin-top: 10px;">
+                <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($copyStats['incoming_docs_count']) ?>)</a>
+                <a class="btn btn-primary btn-sm" href="/movement/custody.php">In My Custody (<?= e($copyStats['custody_docs_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/movement/dispatched.php">Dispatched Files</a>
                 <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
             </div>
         </div>

@@ -66,23 +66,7 @@ final class WorkspaceNav
             if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
                 $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
             }
-            if ($sectionTypeCode === 'BENCH_CLERK' || $sectionTypeCode === 'COURT_HALL') {
-            if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
-                $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
-            }
             if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
-                $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
-            }
-            $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
-            if ($sectionTypeCode === 'COURT_HALL') {
-                $mvItems[] = ['key' => 'mv_custody', 'label' => 'In My Custody', 'href' => '/movement/custody.php', 'icon' => '&#9745;'];
-            }
-            $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
-            $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
-            return ['title' => 'File Movement', 'items' => $mvItems];
-        }
-
-        if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
                 $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
             }
             $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
@@ -97,23 +81,7 @@ final class WorkspaceNav
             if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
                 $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
             }
-            if ($sectionTypeCode === 'BENCH_CLERK' || $sectionTypeCode === 'COURT_HALL') {
-            if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
-                $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
-            }
             if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
-                $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
-            }
-            $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
-            if ($sectionTypeCode === 'COURT_HALL') {
-                $mvItems[] = ['key' => 'mv_custody', 'label' => 'In My Custody', 'href' => '/movement/custody.php', 'icon' => '&#9745;'];
-            }
-            $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
-            $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
-            return ['title' => 'File Movement', 'items' => $mvItems];
-        }
-
-        if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
                 $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
             }
             $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
@@ -124,7 +92,7 @@ final class WorkspaceNav
             return ['title' => 'Scrutiny & File Movement', 'items' => $mvItems];
         }
 
-        if ($sectionTypeCode === 'BENCH_CLERK' || $sectionTypeCode === 'COURT_HALL') {
+        if ($sectionTypeCode === 'BENCH_CLERK' || $sectionTypeCode === 'COURT_HALL' || $sectionTypeCode === 'COPY') {
             if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
                 $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
             }
@@ -132,7 +100,7 @@ final class WorkspaceNav
                 $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
             }
             $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
-            if ($sectionTypeCode === 'COURT_HALL') {
+            if (in_array($sectionTypeCode, ['COURT_HALL', 'COPY'], true)) {
                 $mvItems[] = ['key' => 'mv_custody', 'label' => 'In My Custody', 'href' => '/movement/custody.php', 'icon' => '&#9745;'];
             }
             $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
@@ -174,7 +142,7 @@ final class WorkspaceNav
                     ['key' => 'bench_issues', 'label' => 'Temporary Issues', 'href' => '/bench/issues.php', 'icon' => '&#8644;'],
                 ],
             ];
-        } elseif ($typeCode === 'COURT_HALL') {
+        } elseif (in_array($typeCode, ['COURT_HALL', 'COPY'], true)) {
             $groups = [
                 'Overview' => [
                     ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/section/dashboard.php', 'icon' => '&#9638;'],
@@ -227,7 +195,7 @@ final class WorkspaceNav
                     ['key' => 'bench_issues', 'label' => 'Temporary Issues', 'href' => '/bench/issues.php', 'icon' => '&#8644;'],
                 ],
             ];
-        } elseif ($typeCode === 'COURT_HALL') {
+        } elseif (in_array($typeCode, ['COURT_HALL', 'COPY'], true)) {
             $groups = [
                 'Overview' => [
                     ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/table/dashboard.php', 'icon' => '&#9638;'],
@@ -280,21 +248,6 @@ final class WorkspaceNav
         ];
 
         $mvItems = [];
-        if ($sectionTypeCode === 'BENCH_CLERK' || $sectionTypeCode === 'COURT_HALL') {
-            if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
-                $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
-            }
-            if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
-                $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
-            }
-            $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
-            if ($sectionTypeCode === 'COURT_HALL') {
-                $mvItems[] = ['key' => 'mv_custody', 'label' => 'In My Custody', 'href' => '/movement/custody.php', 'icon' => '&#9745;'];
-            }
-            $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
-            $mvItems[] = ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'];
-            return ['title' => 'File Movement', 'items' => $mvItems];
-        }
 
         if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')) {
             $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];

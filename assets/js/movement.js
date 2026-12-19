@@ -270,7 +270,15 @@
                 addMetaRow('Case Type', item.case_type_label || item.case_type || '—');
                 addMetaRow('Bundle Reference', item.bundle_reference_number || '—');
                 if (isBundle) {
-                    addMetaRow('Registered Documents', String(item.document_count || 0) + ' (' + String(payload.present_docs_count || 0) + ' inside bundle)');
+                    var docSummary = String(item.document_count || 0) + ' total (' + String(payload.present_docs_count || 0) + ' in bundle';
+                    if (payload.detached_docs_count) {
+                        docSummary += ', ' + String(payload.detached_docs_count) + ' detached';
+                    }
+                    if (payload.pending_reinsertion_docs_count) {
+                        docSummary += ', ' + String(payload.pending_reinsertion_docs_count) + ' pending reinsertion';
+                    }
+                    docSummary += ')';
+                    addMetaRow('Registered Documents', docSummary);
                     addMetaRow('Responsible Court', item.responsible_court_name || '—');
                     if (item.sealing_status_label) {
                         addMetaRow('Sealing Status', item.sealing_status_label);
@@ -304,6 +312,28 @@
 
             if (mode === 'dispatch') {
                 populateDestinations(payload.destination_options || null);
+            } else if (mode === 'receive') {
+                var reinsBox = document.getElementById('jt-reinsertion-box');
+                var reinsChk = document.getElementById('confirm_bundle_reinsertion');
+                var reinsNote = document.getElementById('jt-reinsertion-note');
+                var rctx = payload.reinsertion_context || null;
+                if (reinsBox && reinsChk && reinsNote) {
+                    reinsChk.checked = false;
+                    if (rctx && rctx.is_bench_document_return) {
+                        reinsBox.hidden = false;
+                        if (rctx.parent_bundle_available) {
+                            reinsChk.disabled = false;
+                            reinsNote.textContent = 'Original bundle is available in your custody (' + (rctx.parent_bundle_location_label || 'Current Workspace') + '). Leave unchecked if reinsertion will happen later.';
+                        } else {
+                            reinsChk.disabled = true;
+                            reinsNote.textContent = 'Original bundle is currently elsewhere (' + (rctx.parent_bundle_location_label || 'Away') + '). Document will be received as Returned — Pending Reinsertion until the bundle returns.';
+                        }
+                    } else {
+                        reinsBox.hidden = true;
+                        reinsChk.disabled = true;
+                        reinsNote.textContent = '';
+                    }
+                }
             }
 
             actionPanel.hidden = false;

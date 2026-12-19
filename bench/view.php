@@ -8,6 +8,7 @@ require_once dirname(__DIR__) . '/includes/services/AuditService.php';
 require_once dirname(__DIR__) . '/includes/auth/AuthService.php';
 require_once dirname(__DIR__) . '/includes/middleware/AccessControl.php';
 require_once dirname(__DIR__) . '/includes/services/BenchClerkService.php';
+require_once dirname(__DIR__) . '/includes/services/CopyDocumentService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 require_once dirname(__DIR__) . '/includes/layout/AdminLayout.php';
@@ -17,6 +18,18 @@ $pdo = jt_db();
 $authUser = AccessControl::requireAuth($pdo);
 
 $caseId = Validator::validateOptionalPositiveInt($_GET['id'] ?? null, 'Case ID') ?? 0;
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'confirm_reinsertion') {
+    AccessControl::verifyCsrfOrAbort();
+    $docId = Validator::validateOptionalPositiveInt($_POST['document_id'] ?? null, 'Document ID') ?? 0;
+    try {
+        CopyDocumentService::confirmPendingReinsertion($pdo, $authUser, $docId, (string) ($_POST['reinsertion_notes'] ?? ''), jt_client_ip());
+        SessionManager::setFlash('success', 'Document physical reinsertion into the original case bundle confirmed.');
+    } catch (Throwable $e) {
+        SessionManager::setFlash('error', $e->getMessage());
+    }
+    jt_redirect('/bench/view.php?id=' . $caseId);
+}
 
 try {
     $case = $caseId > 0 ? BenchClerkService::getCaseDetailsForWorkspace($pdo, $authUser, $caseId) : null;
@@ -197,10 +210,45 @@ $dashHref = WorkspaceContext::dashboardUrlForUser($authUser);
 </section>
 
 <section class="panel" aria-labelledby="bc-docs-title">
+    <?php
+    $docTotal = count($case['documents']);
+    $docInBundle = 0;
+    $docDetached = 0;
+    $docPendingReins = 0;
+    foreach ($case['documents'] as $dc) {
+        $ps = (string) $dc['physical_presence_status'];
+        if (in_array($ps, ['IN_BUNDLE', 'RETURNED_TO_BUNDLE'], true)) {
+            $docInBundle++;
+        } elseif ($ps === 'RETURNED_PENDING_REINSERTION') {
+            $docPendingReins++;
+        } elseif (in_array($ps, ['DETACHED_IN_TRANSIT', 'DETACHED_AT_SECTION'], true)) {
+            $docDetached++;
+        }
+    }
+    $bundleInMyCustody = !empty($case['can_dispatch_now']);
+    ?>
     <div class="panel-header">
-        <h2 class="panel-title" id="bc-docs-title">D. Registered Individual Documents &amp; Independent Locations (<?= e(count($case['documents'])) ?>)</h2>
+        <h2 class="panel-title" id="bc-docs-title">D. Registered Individual Documents &amp; Independent Locations (<?= e($docTotal) ?>)</h2>
     </div>
     <div class="panel-body">
+        <div class="stats-grid" style="margin-bottom: 14px;">
+            <article class="stat-card">
+                <div class="stat-label">Total Registered</div>
+                <div class="stat-value"><?= e($docTotal) ?></div>
+            </article>
+            <article class="stat-card">
+                <div class="stat-label">Present in Bundle</div>
+                <div class="stat-value"><?= e($docInBundle) ?></div>
+            </article>
+            <article class="stat-card">
+                <div class="stat-label">Separately Issued</div>
+                <div class="stat-value"><?= e($docDetached) ?></div>
+            </article>
+            <article class="stat-card">
+                <div class="stat-label">Pending Reinsertion</div>
+                <div class="stat-value"><?= e($docPendingReins) ?></div>
+            </article>
+        </div>
         <div class="table-responsive">
             <table class="data-table">
                 <thead>
@@ -213,6 +261,7 @@ $dashHref = WorkspaceContext::dashboardUrlForUser($authUser);
                         <th>Physical Presence</th>
                         <th>Last Verified Location</th>
                         <th>Movement Status</th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -223,9 +272,28 @@ $dashHref = WorkspaceContext::dashboardUrlForUser($authUser);
                             <td><?= e($doc['document_type_name']) ?></td>
                             <td><?= e($doc['document_title']) ?></td>
                             <td><?= e($doc['page_count'] ?? '—') ?></td>
-                            <td><span class="badge badge-navy"><?= e($doc['physical_presence_status']) ?></span></td>
+                            <td>
+                                <span class="badge <?= in_array((string) $doc['physical_presence_status'], ['IN_BUNDLE', 'RETURNED_TO_BUNDLE'], true) ? 'badge-active' : 'badge-navy' ?>">
+                                    <?= e($doc['physical_presence_status']) ?>
+                                </span>
+                            </td>
                             <td><?= e($doc['custody_label']) ?></td>
                             <td><span class="badge badge-gold"><?= e($doc['current_movement_status']) ?></span></td>
+                            <td class="table-actions">
+                                <a class="btn btn-secondary btn-sm" href="/movement/history.php?search=<?= e(urlencode((string) $doc['document_reference'])) ?>">History</a>
+                                <?php if (
+                                    (string) $doc['physical_presence_status'] === 'RETURNED_PENDING_REINSERTION'
+                                    && $bundleInMyCustody
+                                    && AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')
+                                ): ?>
+                                    <form method="post" action="/bench/view.php?id=<?= e($caseId) ?>" style="display:inline;">
+                                        <?= SessionManager::csrfField() ?>
+                                        <input type="hidden" name="action" value="confirm_reinsertion">
+                                        <input type="hidden" name="document_id" value="<?= e($doc['document_id']) ?>">
+                                        <button type="submit" class="btn btn-primary btn-sm">Confirm Reinserted</button>
+                                    </form>
+                                <?php endif; ?>
+                            </td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>

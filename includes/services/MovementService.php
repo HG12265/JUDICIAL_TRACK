@@ -14,6 +14,7 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string
 }
 
 require_once __DIR__ . '/QrScannerService.php';
+require_once __DIR__ . '/CopyDocumentService.php';
 
 final class MovementService
 {
@@ -121,15 +122,18 @@ final class MovementService
                 $dStmt = $pdo->prepare(
                     "SELECT d.*, c.original_court_id, c.current_court_id, c.intended_sealing_section_id,
                             c.temporary_case_number, c.permanent_case_number,
-                    cb.current_movement_status AS bundle_movement_status,
-                    cb.tracked_entity_id AS bundle_tracked_entity_id,
-                    cb.sealing_status, cb.latest_sealing_record_id,
-                    cb.scrutiny_status, cb.latest_scrutiny_record_id
+                            c.responsible_bench_section_id, c.responsible_bench_table_id,
+                            cb.current_movement_status AS bundle_movement_status,
+                            cb.current_section_id AS bundle_current_section_id,
+                            cb.current_table_id AS bundle_current_table_id,
+                            cb.tracked_entity_id AS bundle_tracked_entity_id,
+                            cb.sealing_status, cb.latest_sealing_record_id,
+                            cb.scrutiny_status, cb.latest_scrutiny_record_id
                      FROM documents d
                      JOIN case_bundles cb ON cb.bundle_id = d.bundle_id
                      JOIN cases c ON c.case_id = d.case_id
                      WHERE d.tracked_entity_id = :teid
-                     FOR UPDATE OF d, cb, c"
+                     FOR UPDATE OF c, cb, d"
                 );
                 $dStmt->execute([':teid' => $teId]);
                 $item = $dStmt->fetch();
@@ -221,6 +225,12 @@ final class MovementService
                     BenchClerkService::recordTemporaryIssueOnDispatchInTx($pdo, $actor, $item, $dest, $movementId, $remarks, $ip);
                 } elseif (($actor['section_type_code'] ?? '') === 'COURT_HALL') {
                     BenchClerkService::handleTemporaryReturnDispatchInTx($pdo, $actor, $item, $dest, $movementId, $ip);
+                }
+            } elseif ($kind === 'DOCUMENT' && $dest['destination_type'] === 'INTERNAL') {
+                if (($actor['section_type_code'] ?? '') === 'BENCH_CLERK') {
+                    CopyDocumentService::handleDocumentIssueOnDispatchInTx($pdo, $actor, $item, $dest, $movementId, $remarks, $ip);
+                } elseif (($actor['section_type_code'] ?? '') === 'COPY') {
+                    CopyDocumentService::handleDocumentReturnDispatchInTx($pdo, $actor, $item, $dest, $movementId, $ip);
                 }
             }
 
@@ -449,7 +459,9 @@ final class MovementService
                     $isBenchReturnDenial = $tiChk->fetchColumn() !== false;
                 }
                 $denialAudit = [
-                    'action' => $isBenchReturnDenial ? 'UNAUTHORISED_RETURN_REJECTED' : 'UNAUTHORISED_MOVEMENT_DENIED',
+                    'action' => $isBenchReturnDenial
+                        ? 'UNAUTHORISED_RETURN_REJECTED'
+                        : ($kind === 'DOCUMENT' ? 'UNAUTHORISED_DOCUMENT_MOVEMENT_DENIED' : 'UNAUTHORISED_MOVEMENT_DENIED'),
                     'table'  => 'movements',
                     'id'     => (string) $mv['movement_id'],
                     'after'  => [
@@ -638,11 +650,15 @@ final class MovementService
                 $tempNo = (string) $bRow['temporary_case_number'];
             } else {
                 $dStmt = $pdo->prepare(
-                    'SELECT d.document_id, d.bundle_id, c.temporary_case_number, c.permanent_case_number
+                    'SELECT d.document_id, d.case_id, d.bundle_id, c.temporary_case_number, c.permanent_case_number,
+                            cb.current_section_id AS bundle_current_section_id,
+                            cb.current_table_id AS bundle_current_table_id,
+                            cb.current_movement_status AS bundle_movement_status
                      FROM documents d
+                     JOIN case_bundles cb ON cb.bundle_id = d.bundle_id
                      JOIN cases c ON c.case_id = d.case_id
                      WHERE d.tracked_entity_id = :teid
-                     FOR UPDATE OF d'
+                     FOR UPDATE OF c, cb, d'
                 );
                 $dStmt->execute([':teid' => $teId]);
                 $dRow = $dStmt->fetch();
@@ -650,10 +666,34 @@ final class MovementService
                     throw new RuntimeException('Document not found.');
                 }
 
-                // Independent document stays DETACHED_AT_SECTION (never auto-reinserted into bundle!)
+                $presenceStatus = 'DETACHED_AT_SECTION';
+                $reinsertionStatus = 'NOT_APPLICABLE';
+                $docEventType = 'RECEIPT_ACKNOWLEDGED';
+                $confirmReinsertion = !empty($input['confirm_bundle_reinsertion']) && $input['confirm_bundle_reinsertion'] !== '0';
+
+                if (($actor['section_type_code'] ?? '') === 'COPY') {
+                    CopyDocumentService::handleCopyDestinationReceiptInTx($pdo, $actor, $dRow, $movementId, $receiptId, $ip);
+                } elseif (($actor['section_type_code'] ?? '') === 'BENCH_CLERK') {
+                    $retInfo = CopyDocumentService::handleBenchDocumentReturnReceiptInTx(
+                        $pdo,
+                        $actor,
+                        $dRow,
+                        $mv,
+                        $receiptId,
+                        $confirmReinsertion,
+                        $notes,
+                        $ip
+                    );
+                    if (!empty($retInfo['is_return'])) {
+                        $presenceStatus = (string) $retInfo['physical_presence_status'];
+                        $reinsertionStatus = (string) $retInfo['reinsertion_status'];
+                        $docEventType = 'RETURN_VERIFIED';
+                    }
+                }
+
                 $updD = $pdo->prepare(
                     "UPDATE documents
-                     SET physical_presence_status = 'DETACHED_AT_SECTION',
+                     SET physical_presence_status = :pres,
                          current_section_id = :csid,
                          current_table_id = :ctid,
                          current_custodian_staff_id = :cstaff,
@@ -662,6 +702,7 @@ final class MovementService
                          updated_by = :uby
                      WHERE document_id = :did"
                 );
+                $updD->bindValue(':pres', $presenceStatus, PDO::PARAM_STR);
                 $updD->bindValue(':csid', $actor['section_id'], PDO::PARAM_INT);
                 $updD->bindValue(':ctid', $actor['table_id'], $actor['table_id'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
                 $updD->bindValue(':cstaff', $actor['staff_id'], PDO::PARAM_INT);
@@ -669,7 +710,13 @@ final class MovementService
                 $updD->bindValue(':did', (int) $dRow['document_id'], PDO::PARAM_INT);
                 $updD->execute();
 
-                $insertCustody($teId, 'Independent document receipt acknowledged via QR scan at ' . $actor['scope_label'] . ($notes !== '' ? ' (' . $notes . ')' : ''));
+                $insertCustody(
+                    $teId,
+                    'Independent document receipt acknowledged via QR scan at ' . $actor['scope_label']
+                        . ($reinsertionStatus === 'REINSERTED_INTO_BUNDLE' ? ' (Reinserted into original bundle)' : ($reinsertionStatus === 'PENDING_REINSERTION' ? ' (Pending bundle reinsertion)' : ''))
+                        . ($notes !== '' ? ' (' . $notes . ')' : ''),
+                    $docEventType
+                );
 
                 $syncedDocs = 0;
                 $itemRef = QrCodeService::documentReferenceForId((int) $dRow['document_id']);
@@ -704,17 +751,19 @@ final class MovementService
             $pdo->commit();
 
             return [
-                'movement_id'           => $movementId,
-                'receipt_id'            => $receiptId,
-                'entity_kind'           => $kind,
-                'case_number'           => $caseLabel,
-                'temporary_case_number' => $tempNo,
-                'permanent_case_number' => $permNo,
-                'item_reference'        => $itemRef,
-                'received_by'           => $actor['full_name'] . ' (' . $actor['username'] . ')',
-                'received_scope'        => $actor['scope_label'],
-                'received_at_ist'       => CustodyService::formatKolkata((string) $recRow['received_at']),
-                'movement_status'       => 'RECEIVED',
+                'movement_id'              => $movementId,
+                'receipt_id'               => $receiptId,
+                'entity_kind'              => $kind,
+                'case_number'              => $caseLabel,
+                'temporary_case_number'    => $tempNo,
+                'permanent_case_number'    => $permNo,
+                'item_reference'           => $itemRef,
+                'received_by'              => $actor['full_name'] . ' (' . $actor['username'] . ')',
+                'received_scope'           => $actor['scope_label'],
+                'received_at_ist'          => CustodyService::formatKolkata((string) $recRow['received_at']),
+                'movement_status'          => 'RECEIVED',
+                'physical_presence_status' => $presenceStatus ?? null,
+                'reinsertion_status'       => $reinsertionStatus ?? null,
             ];
         } catch (PDOException $e) {
             if ($pdo->inTransaction()) {

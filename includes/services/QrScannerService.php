@@ -242,6 +242,31 @@ final class QrScannerService
                     );
                     throw new RuntimeException($benchChk['reason']);
                 }
+            } elseif (($actor['section_type_code'] ?? '') === 'BENCH_CLERK' && $kind === 'DOCUMENT') {
+                if (!class_exists('CopyDocumentService', false)) {
+                    require_once __DIR__ . '/CopyDocumentService.php';
+                }
+                $docChk = CopyDocumentService::checkDocumentEligibleForBenchDispatch($pdo, $actor, $item);
+                if (!$docChk['eligible']) {
+                    AuditService::log(
+                        $pdo,
+                        (int) $authUser['user_id'],
+                        'DISPATCH_RECEIPT',
+                        'UNAUTHORISED_DOCUMENT_MOVEMENT_DENIED',
+                        'tracked_entities',
+                        (string) $teId,
+                        null,
+                        [
+                            'scope'       => $actor['scope_label'],
+                            'mode'        => 'dispatch',
+                            'entity_kind' => $kind,
+                            'reason'      => $docChk['reason'],
+                            'result'      => 'DENIED',
+                        ],
+                        $ip
+                    );
+                    throw new RuntimeException($docChk['reason']);
+                }
             }
 
             $destOptions = WorkflowValidationService::getDispatchDestinationOptions($pdo, $actor, $item);
@@ -312,14 +337,17 @@ final class QrScannerService
             $destOptions = null;
         }
 
-        // Physical document snapshot count if CASE_BUNDLE
+        // Physical document snapshot count if CASE_BUNDLE; reinsertion context if BENCH_CLERK receiving returning DOCUMENT
         $presentDocsCount = null;
         $detachedDocsCount = null;
+        $pendingReinsertionDocsCount = null;
+        $reinsertionContext = null;
         if ($kind === 'CASE_BUNDLE') {
             $cntStmt = $pdo->prepare(
                 "SELECT
                     COUNT(*) FILTER (WHERE physical_presence_status IN ('IN_BUNDLE', 'RETURNED_TO_BUNDLE')) AS present_cnt,
-                    COUNT(*) FILTER (WHERE physical_presence_status NOT IN ('IN_BUNDLE', 'RETURNED_TO_BUNDLE')) AS detached_cnt
+                    COUNT(*) FILTER (WHERE physical_presence_status IN ('DETACHED_IN_TRANSIT', 'DETACHED_AT_SECTION')) AS detached_cnt,
+                    COUNT(*) FILTER (WHERE physical_presence_status = 'RETURNED_PENDING_REINSERTION') AS pending_reins_cnt
                  FROM documents
                  WHERE bundle_id = :bid"
             );
@@ -327,20 +355,28 @@ final class QrScannerService
             $cntRow = $cntStmt->fetch() ?: [];
             $presentDocsCount = (int) ($cntRow['present_cnt'] ?? 0);
             $detachedDocsCount = (int) ($cntRow['detached_cnt'] ?? 0);
+            $pendingReinsertionDocsCount = (int) ($cntRow['pending_reins_cnt'] ?? 0);
+        } elseif ($mode === 'receive' && $kind === 'DOCUMENT' && $activeMv !== null) {
+            if (!class_exists('CopyDocumentService', false)) {
+                require_once __DIR__ . '/CopyDocumentService.php';
+            }
+            $reinsertionContext = CopyDocumentService::getReinsertionContextForReceive($pdo, $actor, $item, $activeMv);
         }
 
         return [
-            'qr_id'                => (int) $qr['qr_id'],
-            'qr_token'             => $token,
-            'entity_kind'          => $kind,
-            'tracked_entity_id'    => $teId,
-            'label_affixed'        => !empty($qr['label_affixed']) && $qr['label_affixed'] !== 'f',
-            'item'                 => $item,
-            'present_docs_count'   => $presentDocsCount,
-            'detached_docs_count'  => $detachedDocsCount,
-            'active_movement'      => $activeMv,
-            'destination_options'  => $destOptions,
-            'actor'                => $actor,
+            'qr_id'                          => (int) $qr['qr_id'],
+            'qr_token'                       => $token,
+            'entity_kind'                    => $kind,
+            'tracked_entity_id'              => $teId,
+            'label_affixed'                  => !empty($qr['label_affixed']) && $qr['label_affixed'] !== 'f',
+            'item'                           => $item,
+            'present_docs_count'             => $presentDocsCount,
+            'detached_docs_count'            => $detachedDocsCount,
+            'pending_reinsertion_docs_count' => $pendingReinsertionDocsCount,
+            'reinsertion_context'            => $reinsertionContext,
+            'active_movement'                => $activeMv,
+            'destination_options'            => $destOptions,
+            'actor'                          => $actor,
         ];
     }
 
@@ -390,6 +426,7 @@ final class QrScannerService
             if ($row === false) {
                 return null;
             }
+            $row['entity_kind'] = 'CASE_BUNDLE';
             $row['display_case_number'] = !empty($row['permanent_case_number'])
                 ? (string) $row['permanent_case_number']
                 : (string) $row['temporary_case_number'];
@@ -422,6 +459,7 @@ final class QrScannerService
                     dt.type_code, dt.type_name AS document_type_name,
                     c.temporary_case_number, c.permanent_case_number, c.case_type, c.case_title,
                     c.original_court_id, c.current_court_id, c.intended_sealing_section_id, c.registered_section_id,
+                    c.responsible_bench_section_id, c.responsible_bench_table_id,
                     rc.court_name AS responsible_court_name, rc.court_code AS responsible_court_code,
                     seal.section_name AS intended_sealing_name,
                     cb.bundle_reference_number,
@@ -450,6 +488,7 @@ final class QrScannerService
         if ($row === false) {
             return null;
         }
+        $row['entity_kind'] = 'DOCUMENT';
         $row['document_reference'] = QrCodeService::documentReferenceForId((int) $row['document_id']);
         $row['display_case_number'] = !empty($row['permanent_case_number'])
             ? (string) $row['permanent_case_number']

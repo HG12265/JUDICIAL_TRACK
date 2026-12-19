@@ -122,6 +122,16 @@ WorkspaceLayout::begin('Receive File / Document', 'mv_receive', $authUser, Works
                         <div class="form-help mono"><?= e($successRec['received_at_ist']) ?></div>
                     </div>
                 </div>
+                <?php if (!empty($successRec['physical_presence_status'])): ?>
+                    <div class="meta-item">
+                        <div class="meta-label">Document Physical Presence</div>
+                        <div class="meta-value">
+                            <span class="badge <?= $successRec['physical_presence_status'] === 'RETURNED_TO_BUNDLE' ? 'badge-active' : 'badge-gold' ?>">
+                                <?= e($successRec['physical_presence_status']) ?>
+                            </span>
+                        </div>
+                    </div>
+                <?php endif; ?>
             </div>
             <div class="table-actions" style="margin-top: 16px;">
                 <a class="btn btn-primary" href="/movement/receive.php">Scan Another QR</a>
@@ -207,6 +217,14 @@ WorkspaceLayout::begin('Receive File / Document', 'mv_receive', $authUser, Works
                     <?= SessionManager::csrfField() ?>
                     <input type="hidden" name="submission_token" value="<?= e($_SESSION['jt_receive_sub_token']) ?>">
                     <input type="hidden" name="qr_token" id="jt-resolved-token" value="">
+
+                    <div class="form-field form-field-full" id="jt-reinsertion-box" hidden style="margin-bottom: 16px; padding: 12px 14px; border: 1px solid #b89b5e; border-radius: 6px; background: #fffdf8;">
+                        <label style="display: flex; align-items: flex-start; gap: 8px; font-weight: 600; color: #0b1f3a;">
+                            <input type="checkbox" id="confirm_bundle_reinsertion" name="confirm_bundle_reinsertion" value="1">
+                            <span>Document placed back into the original case bundle.</span>
+                        </label>
+                        <div class="form-help" id="jt-reinsertion-note" style="margin-top: 6px;"></div>
+                    </div>
 
                     <div class="form-field form-field-full" style="margin-bottom: 16px;">
                         <label class="form-label" for="condition_notes">Receipt Condition / Remarks (Optional)</label>

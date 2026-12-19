@@ -27,6 +27,8 @@ final class WorkflowValidationService
         'SCRUTINY_TO_BENCH',
         'BENCH_TO_COURTHALL',
         'COURTHALL_TO_BENCH',
+        'BENCH_TO_COPY_DOCUMENT',
+        'COPY_DOCUMENT_TO_BENCH',
     ];
 
     /**
@@ -88,15 +90,24 @@ final class WorkflowValidationService
         }
 
         if ($srcTypeCode === 'BENCH_CLERK') {
-            if ($entityKind !== 'CASE_BUNDLE') {
-                return $blocked('Individual document section routing is not enabled until Copy Section processing in Phase 12. Use Other only if authorised externally.');
-            }
-            if (!class_exists('BenchClerkService', false)) {
-                require_once __DIR__ . '/BenchClerkService.php';
-            }
-            $benchChk = BenchClerkService::checkBundleEligibleForBenchDispatch($pdo, $actor, $item);
-            if (!$benchChk['eligible']) {
-                return $blocked($benchChk['reason']);
+            if ($entityKind === 'CASE_BUNDLE') {
+                if (!class_exists('BenchClerkService', false)) {
+                    require_once __DIR__ . '/BenchClerkService.php';
+                }
+                $benchChk = BenchClerkService::checkBundleEligibleForBenchDispatch($pdo, $actor, $item);
+                if (!$benchChk['eligible']) {
+                    return $blocked($benchChk['reason']);
+                }
+            } elseif ($entityKind === 'DOCUMENT') {
+                if (!class_exists('CopyDocumentService', false)) {
+                    require_once __DIR__ . '/CopyDocumentService.php';
+                }
+                $docChk = CopyDocumentService::checkDocumentEligibleForBenchDispatch($pdo, $actor, $item);
+                if (!$docChk['eligible']) {
+                    return $blocked($docChk['reason']);
+                }
+            } else {
+                return $blocked('Unsupported tracked item type for Bench Clerk dispatch.');
             }
         }
 
@@ -125,9 +136,39 @@ final class WorkflowValidationService
             } else {
                 return $blocked('Cannot determine the concerned Bench Clerk return destination: no active Bench Clerk responsibility is assigned to this case.');
             }
+        } elseif ($srcTypeCode === 'COPY') {
+            if ($entityKind !== 'DOCUMENT') {
+                return $blocked('Only individual physical documents can be returned from Copy Section to the concerned Bench Clerk.');
+            }
+            $dtiStmt = $pdo->prepare(
+                "SELECT dti.responsible_bench_section_id, dti.responsible_bench_table_id, dti.issue_status
+                 FROM document_temporary_issues dti
+                 WHERE dti.document_id = :did AND dti.issue_status <> 'RETURNED_TO_BENCH_CLERK'
+                 LIMIT 1"
+            );
+            $dtiStmt->execute([':did' => (int) ($item['document_id'] ?? 0)]);
+            $openDti = $dtiStmt->fetch();
+            if ($openDti !== false) {
+                if ((string) $openDti['issue_status'] !== 'RECEIVED_AT_DESTINATION') {
+                    return $blocked('Document receipt at Copy Section must be acknowledged before dispatching return.');
+                }
+                $targetBenchSectionId = (int) $openDti['responsible_bench_section_id'];
+                $targetBenchTableId = $openDti['responsible_bench_table_id'] !== null ? (int) $openDti['responsible_bench_table_id'] : null;
+            } elseif (!empty($item['responsible_bench_section_id'])) {
+                $targetBenchSectionId = (int) $item['responsible_bench_section_id'];
+                $targetBenchTableId = !empty($item['responsible_bench_table_id']) ? (int) $item['responsible_bench_table_id'] : null;
+            } else {
+                return $blocked('Cannot determine the concerned Bench Clerk return destination for this document.');
+            }
         }
 
-        $ruleListSql = "'" . implode("','", self::IMPLEMENTED_RULE_CODES) . "'";
+        $ruleCodes = self::IMPLEMENTED_RULE_CODES;
+        if ($srcTypeCode === 'BENCH_CLERK') {
+            $ruleCodes = $entityKind === 'DOCUMENT' ? ['BENCH_TO_COPY_DOCUMENT'] : ['BENCH_TO_COURTHALL'];
+        } elseif ($srcTypeCode === 'COPY') {
+            $ruleCodes = ['COPY_DOCUMENT_TO_BENCH'];
+        }
+        $ruleListSql = "'" . implode("','", $ruleCodes) . "'";
 
         // Load active implemented workflow rules originating from the actor's section type
         $ruleStmt = $pdo->prepare(
@@ -182,7 +223,7 @@ final class WorkflowValidationService
         if ($srcTypeCode === 'COMMON_FILING' && $intendedSealingId !== null) {
             $secSql .= ' AND s.section_id = :seal_id';
             $secParams[':seal_id'] = $intendedSealingId;
-        } elseif ($srcTypeCode === 'COURT_HALL' && $targetBenchSectionId !== null) {
+        } elseif (in_array($srcTypeCode, ['COURT_HALL', 'COPY'], true) && $targetBenchSectionId !== null) {
             $secSql .= ' AND s.section_id = :bench_ret_id';
             $secParams[':bench_ret_id'] = $targetBenchSectionId;
         }
@@ -198,7 +239,7 @@ final class WorkflowValidationService
                        FROM section_tables
                        WHERE is_active = TRUE AND section_id IN ($secIds)";
             $tblParams = [];
-            if ($srcTypeCode === 'COURT_HALL' && $targetBenchTableId !== null) {
+            if (in_array($srcTypeCode, ['COURT_HALL', 'COPY'], true) && $targetBenchTableId !== null) {
                 $tblSql .= ' AND table_id = :bench_ret_tid';
                 $tblParams[':bench_ret_tid'] = $targetBenchTableId;
             }
@@ -218,7 +259,7 @@ final class WorkflowValidationService
                     break;
                 }
             }
-        } elseif ($srcTypeCode === 'COURT_HALL' && $targetBenchSectionId !== null) {
+        } elseif (in_array($srcTypeCode, ['COURT_HALL', 'COPY'], true) && $targetBenchSectionId !== null) {
             foreach ($sections as $s) {
                 if ((int) $s['section_id'] === $targetBenchSectionId) {
                     $prefillSectionId = $targetBenchSectionId;
@@ -294,13 +335,23 @@ final class WorkflowValidationService
                 throw new RuntimeException($scrutChk['reason']);
             }
         }
-        if ($srcTypeCode === 'BENCH_CLERK' && $entityKind === 'CASE_BUNDLE') {
-            if (!class_exists('BenchClerkService', false)) {
-                require_once __DIR__ . '/BenchClerkService.php';
-            }
-            $benchChk = BenchClerkService::checkBundleEligibleForBenchDispatch($pdo, $actor, $item);
-            if (!$benchChk['eligible']) {
-                throw new RuntimeException($benchChk['reason']);
+        if ($srcTypeCode === 'BENCH_CLERK') {
+            if ($entityKind === 'CASE_BUNDLE') {
+                if (!class_exists('BenchClerkService', false)) {
+                    require_once __DIR__ . '/BenchClerkService.php';
+                }
+                $benchChk = BenchClerkService::checkBundleEligibleForBenchDispatch($pdo, $actor, $item);
+                if (!$benchChk['eligible']) {
+                    throw new RuntimeException($benchChk['reason']);
+                }
+            } elseif ($entityKind === 'DOCUMENT') {
+                if (!class_exists('CopyDocumentService', false)) {
+                    require_once __DIR__ . '/CopyDocumentService.php';
+                }
+                $docChk = CopyDocumentService::checkDocumentEligibleForBenchDispatch($pdo, $actor, $item);
+                if (!$docChk['eligible']) {
+                    throw new RuntimeException($docChk['reason']);
+                }
             }
         }
 
@@ -334,11 +385,11 @@ final class WorkflowValidationService
         if ($srcTypeCode === 'SCRUTINY' && empty($item['permanent_case_number'])) {
             throw new RuntimeException('Scrutiny Section cannot forward internally until permanent case number verification is completed.');
         }
-        if ($srcTypeCode === 'BENCH_CLERK' && $entityKind !== 'CASE_BUNDLE') {
-            throw new RuntimeException('Individual document section routing is not enabled in Phase 10.');
-        }
         if ($srcTypeCode === 'COURT_HALL' && $entityKind !== 'CASE_BUNDLE') {
             throw new RuntimeException('Only physical case bundles can be returned from Court Hall.');
+        }
+        if ($srcTypeCode === 'COPY' && $entityKind !== 'DOCUMENT') {
+            throw new RuntimeException('Only individual physical documents can be returned from Copy Section.');
         }
 
         $courtId = Validator::validatePositiveInt($input['destination_court_id'] ?? null, 'Destination Court');
@@ -397,7 +448,13 @@ final class WorkflowValidationService
         }
 
         // Enforce workflow_rules strictly on active implemented routes only
-        $ruleListSql = "'" . implode("','", self::IMPLEMENTED_RULE_CODES) . "'";
+        $allowedRuleCodes = self::IMPLEMENTED_RULE_CODES;
+        if ($srcTypeCode === 'BENCH_CLERK') {
+            $allowedRuleCodes = $entityKind === 'DOCUMENT' ? ['BENCH_TO_COPY_DOCUMENT'] : ['BENCH_TO_COURTHALL'];
+        } elseif ($srcTypeCode === 'COPY') {
+            $allowedRuleCodes = ['COPY_DOCUMENT_TO_BENCH'];
+        }
+        $ruleListSql = "'" . implode("','", $allowedRuleCodes) . "'";
         $ruleStmt = $pdo->prepare(
             "SELECT wr.rule_code, wr.purpose_id, wr.requires_same_court
              FROM workflow_rules wr
@@ -457,6 +514,34 @@ final class WorkflowValidationService
             }
             if ($reqTblId !== null && $tableId !== $reqTblId) {
                 throw new RuntimeException('Return denied: bundle must be addressed back to the concerned responsible Bench Clerk physical work table.');
+            }
+        } elseif ($srcTypeCode === 'COPY') {
+            $dtiStmt = $pdo->prepare(
+                "SELECT responsible_bench_section_id, responsible_bench_table_id, issue_status
+                 FROM document_temporary_issues
+                 WHERE document_id = :did AND issue_status <> 'RETURNED_TO_BENCH_CLERK'
+                 LIMIT 1"
+            );
+            $dtiStmt->execute([':did' => (int) ($item['document_id'] ?? 0)]);
+            $openDti = $dtiStmt->fetch();
+            $reqSecId = $openDti !== false
+                ? (int) $openDti['responsible_bench_section_id']
+                : (!empty($item['responsible_bench_section_id']) ? (int) $item['responsible_bench_section_id'] : 0);
+            $reqTblId = $openDti !== false
+                ? ($openDti['responsible_bench_table_id'] !== null ? (int) $openDti['responsible_bench_table_id'] : null)
+                : (!empty($item['responsible_bench_table_id']) ? (int) $item['responsible_bench_table_id'] : null);
+
+            if ($openDti !== false && (string) $openDti['issue_status'] !== 'RECEIVED_AT_DESTINATION') {
+                throw new RuntimeException('Cannot dispatch return until Copy Section receipt is acknowledged.');
+            }
+            if ($reqSecId <= 0) {
+                throw new RuntimeException('Return denied: concerned responsible Bench Clerk section could not be determined for this document.');
+            }
+            if ($sectionId !== $reqSecId) {
+                throw new RuntimeException('Return denied: document can only be returned to the concerned responsible Bench Clerk section.');
+            }
+            if ($reqTblId !== null && $tableId !== $reqTblId) {
+                throw new RuntimeException('Return denied: document must be addressed back to the concerned responsible Bench Clerk physical work table.');
             }
         }
 

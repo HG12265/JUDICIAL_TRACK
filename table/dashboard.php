@@ -12,6 +12,7 @@ require_once dirname(__DIR__) . '/includes/services/CustodyService.php';
 require_once dirname(__DIR__) . '/includes/services/SealingService.php';
 require_once dirname(__DIR__) . '/includes/services/ScrutinyService.php';
 require_once dirname(__DIR__) . '/includes/services/BenchClerkService.php';
+require_once dirname(__DIR__) . '/includes/services/CopyDocumentService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -32,9 +33,11 @@ $isSealingTable = $sectionTypeCode === 'SEALING';
 $isScrutinyTable = $sectionTypeCode === 'SCRUTINY';
 $isBenchTable = $sectionTypeCode === 'BENCH_CLERK';
 $isHallTable = $sectionTypeCode === 'COURT_HALL';
+$isCopyTable = $sectionTypeCode === 'COPY';
 $sealStats = $isSealingTable ? SealingService::getSealingDashboardStats($pdo, $authUser) : null;
 $scrutStats = $isScrutinyTable ? ScrutinyService::getScrutinyDashboardStats($pdo, $authUser) : null;
 $benchStats = $isBenchTable ? BenchClerkService::getBenchClerkDashboardStats($pdo, $authUser) : null;
+$copyStats = $isCopyTable ? CopyDocumentService::getCopyDashboardStats($pdo, $authUser) : null;
 
 WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, WorkspaceNav::tableNav($authUser), [
     ['label' => 'Dashboard', 'href' => null],
@@ -51,10 +54,10 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
     </div>
     <div class="table-actions">
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')): ?>
-            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= $isHallTable ? 'Receive' : (($isSealingTable || $isScrutinyTable || $isBenchTable) ? 'Receive File' : 'Receive (QR Scan)') ?></a>
+            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= ($isHallTable || $isCopyTable) ? 'Receive' : (($isSealingTable || $isScrutinyTable || $isBenchTable) ? 'Receive File' : 'Receive (QR Scan)') ?></a>
         <?php endif; ?>
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')): ?>
-            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= $isHallTable ? 'Dispatch' : (($isSealingTable || $isScrutinyTable || $isBenchTable) ? 'Dispatch File' : 'Dispatch (QR Scan)') ?></a>
+            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= ($isHallTable || $isCopyTable) ? 'Dispatch' : (($isSealingTable || $isScrutinyTable || $isBenchTable) ? 'Dispatch File' : 'Dispatch (QR Scan)') ?></a>
         <?php endif; ?>
         <span class="badge <?= !empty($table['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
             <?= !empty($table['is_active']) ? 'Table Active' : 'Table Inactive' ?>
@@ -150,6 +153,26 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
             <div class="stat-label">Incoming Files</div>
             <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
             <div class="stat-note">Addressed to this Bench Clerk desk</div>
+        </article>
+    </section>
+<?php elseif ($copyStats !== null): ?>
+    <section class="stats-grid" aria-label="Copy Work Table Document Summary">
+        <article class="stat-card">
+            <div class="stat-label">Incoming Documents</div>
+            <div class="stat-value"><?= e($copyStats['incoming_docs_count']) ?></div>
+            <div class="stat-note">Pending QR receipt at this desk</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Documents in Current Custody</div>
+            <div class="stat-value"><?= e($copyStats['custody_docs_count']) ?></div>
+            <div class="stat-note">Physical documents currently at this desk</div>
+        </article>
+
+        <article class="stat-card">
+            <div class="stat-label">Dispatched Documents in Transit</div>
+            <div class="stat-value"><?= e($copyStats['dispatched_docs_count']) ?></div>
+            <div class="stat-note">Return dispatches awaiting receipt</div>
         </article>
     </section>
 <?php elseif ($isHallTable): ?>

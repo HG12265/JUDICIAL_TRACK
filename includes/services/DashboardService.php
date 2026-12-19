@@ -68,14 +68,10 @@ final class DashboardService
     {
         $stmt = $pdo->prepare(
             "SELECT c.court_id, c.court_code, c.court_name, c.court_category, c.is_active,
-                    COUNT(DISTINCT s.section_id) AS section_count,
-                    COUNT(DISTINCT st.table_id) AS table_count,
-                    COUNT(DISTINCT ua.user_id) FILTER (WHERE ua.is_active = TRUE) AS assigned_users
+                    COALESCE((SELECT COUNT(*) FROM sections s WHERE s.court_id = c.court_id), 0) AS section_count,
+                    COALESCE((SELECT COUNT(*) FROM section_tables st WHERE st.court_id = c.court_id), 0) AS table_count,
+                    COALESCE((SELECT COUNT(DISTINCT ua.user_id) FROM user_assignments ua WHERE ua.court_id = c.court_id AND ua.is_active = TRUE), 0) AS assigned_users
              FROM courts c
-             LEFT JOIN sections s ON s.court_id = c.court_id
-             LEFT JOIN section_tables st ON st.court_id = c.court_id
-             LEFT JOIN user_assignments ua ON ua.court_id = c.court_id
-             GROUP BY c.court_id
              ORDER BY c.display_order ASC, c.court_name ASC
              LIMIT :lim"
         );
