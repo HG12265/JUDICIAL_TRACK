@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS sections (
     section_name    VARCHAR(120) NOT NULL,
     scope_level     VARCHAR(20) NOT NULL CHECK (scope_level IN ('DISTRICT', 'COURT')),
     scope_court_key VARCHAR(20) GENERATED ALWAYS AS (COALESCE(court_id::TEXT, 'DISTRICT')) STORED,
+    steno_division  VARCHAR(20) NULL CHECK (steno_division IS NULL OR steno_division IN ('CIVIL', 'CRIME')),
     is_active       BOOLEAN     NOT NULL DEFAULT TRUE,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),

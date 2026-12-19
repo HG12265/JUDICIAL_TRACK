@@ -171,11 +171,22 @@ AdminLayout::begin('Section Management', 'sections', $authUser, [
                         <option value="">Select Section Type</option>
                         <?php foreach ($sectionTypes as $st): ?>
                             <option value="<?= e($st['section_type_id']) ?>"
+                                    data-type-code="<?= e($st['type_code']) ?>"
                                 <?= ($editSection !== null && (int) $editSection['section_type_id'] === (int) $st['section_type_id']) ? 'selected' : '' ?>>
                                 <?= e($st['type_name']) ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
+                </div>
+
+                <div class="form-field" id="steno_division_field" style="<?= ($editSection !== null && ($editSection['type_code'] ?? '') === 'STENO') ? '' : 'display:none;' ?>">
+                    <label class="form-label" for="steno_division">Steno Division</label>
+                    <select class="form-select" id="steno_division" name="steno_division">
+                        <option value="">Select Division (Civil / Crime)</option>
+                        <option value="CIVIL" <?= ($editSection !== null && ($editSection['steno_division'] ?? '') === 'CIVIL') ? 'selected' : '' ?>>Civil Steno &mdash; Civil Judgement</option>
+                        <option value="CRIME" <?= ($editSection !== null && ($editSection['steno_division'] ?? '') === 'CRIME') ? 'selected' : '' ?>>Crime Steno &mdash; Criminal Questioning / Judgement</option>
+                    </select>
+                    <span class="form-help">Optional division classification for separate Civil and Crime Steno sections within a court.</span>
                 </div>
 
                 <div class="form-field">
@@ -261,7 +272,14 @@ AdminLayout::begin('Section Management', 'sections', $authUser, [
                                 <td><?= e($sec['court_name']) ?></td>
                                 <td class="mono"><?= e($sec['section_code']) ?></td>
                                 <td><strong><?= e($sec['section_name']) ?></strong></td>
-                                <td><?= e($sec['type_name']) ?></td>
+                                <td>
+                                    <?= e($sec['type_name']) ?>
+                                    <?php if (($sec['type_code'] ?? '') === 'STENO' && !empty($sec['steno_division'])): ?>
+                                        <div class="form-help">
+                                            <span class="badge badge-gold"><?= e($sec['steno_division'] === 'CRIME' ? 'Crime Steno' : 'Civil Steno') ?></span>
+                                        </div>
+                                    <?php endif; ?>
+                                </td>
                                 <td><?= e($sec['table_count']) ?></td>
                                 <td><?= e($sec['active_assignments']) ?></td>
                                 <td>
@@ -293,5 +311,21 @@ AdminLayout::begin('Section Management', 'sections', $authUser, [
         <?php endif; ?>
     </div>
 </section>
+<script>
+(function () {
+    var typeSel = document.getElementById('section_type_id');
+    var divField = document.getElementById('steno_division_field');
+    var divSel = document.getElementById('steno_division');
+    if (!typeSel || !divField || !divSel) return;
+    function syncStenoDiv() {
+        var opt = typeSel.options[typeSel.selectedIndex];
+        var isSteno = opt && opt.getAttribute('data-type-code') === 'STENO';
+        divField.style.display = isSteno ? '' : 'none';
+        if (!isSteno) divSel.value = '';
+    }
+    typeSel.addEventListener('change', syncStenoDiv);
+    syncStenoDiv();
+})();
+</script>
 <?php
 AdminLayout::end();

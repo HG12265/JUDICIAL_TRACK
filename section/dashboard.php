@@ -40,7 +40,7 @@ $typeCapabilities = [
     'SCRUTINY'       => 'Configured for filing verification, permanent case number assignment, inter-court transfers, and PDJ/CJM transmissions.',
     'BENCH_CLERK'    => 'Configured as the central working custody hub for court hearings, Copy/Steno/Miscellaneous routing, and requisitions.',
     'COPY'           => 'Configured to track individual document copy requests and return original documents to the Bench Clerk.',
-    'STENO'          => 'Configured for Civil Judgement, Crime Questioning, and Crime Judgement workflow routing.',
+    'STENO'          => 'Configured to receive physical case bundles via QR scan and return them to the concerned Bench Clerk.',
     'MISCELLANEOUS'  => 'Configured for court-specific miscellaneous workflows, ADR referrals, and perusal coordination.',
     'COURT_HALL'     => 'Configured as a physical destination to receive case bundles via QR scan and return them to the concerned Bench Clerk.',
     'RECORD_SECTION' => 'Configured for structured archival record storage, retrieval, and disposed-case perusal handling.',
@@ -52,7 +52,14 @@ $scrutStats = $typeCode === 'SCRUTINY' ? ScrutinyService::getScrutinyDashboardSt
 $benchStats = $typeCode === 'BENCH_CLERK' ? BenchClerkService::getBenchClerkDashboardStats($pdo, $authUser) : null;
 $copyStats = $typeCode === 'COPY' ? CopyDocumentService::getCopyDashboardStats($pdo, $authUser) : null;
 $isCourtHall = $typeCode === 'COURT_HALL';
-$isWorkflowStage = in_array($typeCode, ['SEALING', 'SCRUTINY', 'BENCH_CLERK', 'COURT_HALL', 'COPY'], true);
+$isSteno = $typeCode === 'STENO';
+$stenoDivision = $isSteno ? ($section['steno_division'] ?? null) : null;
+$stenoDivisionLabel = $isSteno ? match (strtoupper((string) ($stenoDivision ?? ''))) {
+    'CIVIL' => 'Civil Steno — Civil Judgement',
+    'CRIME' => 'Crime Steno — Criminal Questioning / Judgement',
+    default => 'Steno Section',
+} : '';
+$isWorkflowStage = in_array($typeCode, ['SEALING', 'SCRUTINY', 'BENCH_CLERK', 'COURT_HALL', 'COPY', 'STENO'], true);
 $readinessText = $typeCapabilities[$typeCode] ?? 'Configured section workspace ready for future operational modules.';
 
 WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, WorkspaceNav::sectionNav($authUser), [
@@ -65,15 +72,15 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
         <p class="page-subtitle">
             <?= e($section['court_name'] ?? $active['court_name']) ?> &middot;
             <span class="mono"><?= e($section['section_code'] ?? $active['section_code']) ?></span> &middot;
-            Type: <?= e($section['type_name'] ?? '') ?>
+            Type: <?= e($section['type_name'] ?? '') ?><?php if ($isSteno && $stenoDivisionLabel !== ''): ?> &middot; Division: <strong><?= e($stenoDivisionLabel) ?></strong><?php endif; ?>
         </p>
     </div>
     <div class="table-actions">
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')): ?>
-            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= ($isCourtHall || $copyStats !== null) ? 'Receive' : ($isWorkflowStage ? 'Receive File' : 'Receive (QR Scan)') ?></a>
+            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= ($isCourtHall || $isSteno || $copyStats !== null) ? 'Receive' : ($isWorkflowStage ? 'Receive File' : 'Receive (QR Scan)') ?></a>
         <?php endif; ?>
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')): ?>
-            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= ($isCourtHall || $copyStats !== null) ? 'Dispatch' : ($isWorkflowStage ? 'Dispatch File' : 'Dispatch (QR Scan)') ?></a>
+            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= ($isCourtHall || $isSteno || $copyStats !== null) ? 'Dispatch' : ($isWorkflowStage ? 'Dispatch File' : 'Dispatch (QR Scan)') ?></a>
         <?php endif; ?>
         <span class="badge <?= !empty($section['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
             <?= !empty($section['is_active']) ? 'Section Active' : 'Section Inactive' ?>
@@ -265,8 +272,8 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
             </div>
         </div>
     </section>
-<?php elseif ($isCourtHall): ?>
-    <section class="stats-grid" aria-label="Court Hall Physical Movement Summary">
+<?php elseif ($isCourtHall || $isSteno): ?>
+    <section class="stats-grid" aria-label="<?= $isSteno ? 'Steno Section Physical Movement Summary' : 'Court Hall Physical Movement Summary' ?>">
         <article class="stat-card">
             <div class="stat-label">Incoming Files</div>
             <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
@@ -289,9 +296,12 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
     <section class="panel" aria-labelledby="section-extension-title">
         <div class="panel-header">
             <h2 class="panel-title" id="section-extension-title">Physical File Movement</h2>
-            <span class="badge badge-gold">QR CUSTODY TRACKING</span>
+            <span class="badge badge-gold"><?= $isSteno ? e(strtoupper((string) ($stenoDivision ?: 'STENO')) . ' STENO TRACKING') : 'QR CUSTODY TRACKING' ?></span>
         </div>
         <div class="panel-body">
+            <?php if ($isSteno): ?>
+                <p>Assigned Division: <strong><?= e($stenoDivisionLabel) ?></strong> &middot; Physical case bundle tracking only.</p>
+            <?php endif; ?>
             <p>Workflow: <strong>Receive</strong> (scan arriving bundle QR) &rarr; <strong>Hold in Current Custody</strong> &rarr; <strong>Dispatch</strong> (scan bundle QR back to the concerned Bench Clerk).</p>
             <div class="table-actions" style="margin-top: 10px;">
                 <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($mvStats['incoming_count']) ?>)</a>

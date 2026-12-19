@@ -425,25 +425,25 @@ final class Phase10BenchClerkTestRunner
             );
 
             // -----------------------------------------------------------------
-            // 5. Phase 10 Route Gating (Block Copy, Steno, Misc, Record, Store, Cross-Court; Require Court Hall)
+            // 5. Route Gating (Phase 13 enables same-court Steno alongside Court Hall;
+            //    blocks Copy bundle, Misc, Record, Store, and Cross-Court)
             // -----------------------------------------------------------------
             $resolvedC1 = QrScannerService::resolveScannedQr($pdo, $benchA1User['auth'], $c1['bundle_tok'], 'dispatch', '127.0.0.1');
             $allowedSecIds = array_map(static fn (array $s): int => (int) $s['section_id'], $resolvedC1['destination_options']['sections'] ?? []);
+            sort($allowedSecIds);
+            $expectedAllowed = [$hallA1Id, $stenoAId];
+            sort($expectedAllowed);
             $resolvedNh = QrScannerService::resolveScannedQr($pdo, $benchNhUser['auth'], $cNh['bundle_tok'], 'dispatch', '127.0.0.1');
 
             $this->assertTrue(
                 ($resolvedC1['destination_options']['internal_allowed'] ?? false) === true
-                && $allowedSecIds === [$hallA1Id]
+                && $allowedSecIds === $expectedAllowed
                 && ($resolvedC1['item']['responsible_bench_label'] ?? '') !== ''
                 && ($resolvedNh['destination_options']['internal_allowed'] ?? true) === false
-                && str_contains((string) ($resolvedNh['destination_options']['internal_blocked_reason'] ?? ''), 'No active Court Hall Section is configured')
+                && str_contains((string) ($resolvedNh['destination_options']['internal_blocked_reason'] ?? ''), 'No active Court Hall or Steno Section is configured')
                 && $expectFail(fn () => MovementService::dispatchByQrToken($pdo, $benchA1User['auth'], [
                     'qr_token' => $c1['bundle_tok'], 'destination_type' => 'INTERNAL',
                     'destination_court_id' => $courtAId, 'destination_section_id' => $copyAId,
-                ], '127.0.0.1'))
-                && $expectFail(fn () => MovementService::dispatchByQrToken($pdo, $benchA1User['auth'], [
-                    'qr_token' => $c1['bundle_tok'], 'destination_type' => 'INTERNAL',
-                    'destination_court_id' => $courtAId, 'destination_section_id' => $stenoAId,
                 ], '127.0.0.1'))
                 && $expectFail(fn () => MovementService::dispatchByQrToken($pdo, $benchA1User['auth'], [
                     'qr_token' => $c1['bundle_tok'], 'destination_type' => 'INTERNAL',
@@ -461,7 +461,7 @@ final class Phase10BenchClerkTestRunner
                     'qr_token' => $c1['bundle_tok'], 'destination_type' => 'INTERNAL',
                     'destination_court_id' => $courtBId, 'destination_section_id' => $hallBId,
                 ], '127.0.0.1')),
-                'P10-Route-01: Bench Clerk internal route allows ONLY same-court Court Hall and rejects Copy, Steno, Misc, Record, Store, and Court B'
+                'P10-Route-01: Bench Clerk internal route allows same-court Court Hall & Steno (Phase 13) and rejects Copy bundle, Misc, Record, Store, and Court B'
             );
 
             // -----------------------------------------------------------------

@@ -34,6 +34,13 @@ $isScrutinyTable = $sectionTypeCode === 'SCRUTINY';
 $isBenchTable = $sectionTypeCode === 'BENCH_CLERK';
 $isHallTable = $sectionTypeCode === 'COURT_HALL';
 $isCopyTable = $sectionTypeCode === 'COPY';
+$isStenoTable = $sectionTypeCode === 'STENO';
+$stenoDivision = $isStenoTable ? ($table['steno_division'] ?? ($active['steno_division'] ?? null)) : null;
+$stenoDivisionLabel = $isStenoTable ? match (strtoupper((string) ($stenoDivision ?? ''))) {
+    'CIVIL' => 'Civil Steno — Civil Judgement',
+    'CRIME' => 'Crime Steno — Criminal Questioning / Judgement',
+    default => 'Steno Section',
+} : '';
 $sealStats = $isSealingTable ? SealingService::getSealingDashboardStats($pdo, $authUser) : null;
 $scrutStats = $isScrutinyTable ? ScrutinyService::getScrutinyDashboardStats($pdo, $authUser) : null;
 $benchStats = $isBenchTable ? BenchClerkService::getBenchClerkDashboardStats($pdo, $authUser) : null;
@@ -48,16 +55,16 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
         <h1 class="page-title"><?= e($table['table_name'] ?? $active['table_name']) ?></h1>
         <p class="page-subtitle">
             <?= e($table['court_name'] ?? $active['court_name']) ?> &middot;
-            <?= e($table['section_name'] ?? $active['section_name']) ?> &middot;
+            <?= e($table['section_name'] ?? $active['section_name']) ?><?php if ($isStenoTable && $stenoDivisionLabel !== ''): ?> &middot; <strong><?= e($stenoDivisionLabel) ?></strong><?php endif; ?> &middot;
             Table Code: <span class="mono"><?= e($table['table_code'] ?? $active['table_code']) ?></span>
         </p>
     </div>
     <div class="table-actions">
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')): ?>
-            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= ($isHallTable || $isCopyTable) ? 'Receive' : (($isSealingTable || $isScrutinyTable || $isBenchTable) ? 'Receive File' : 'Receive (QR Scan)') ?></a>
+            <a class="btn btn-gold btn-sm" href="/movement/receive.php"><?= ($isHallTable || $isCopyTable || $isStenoTable) ? 'Receive' : (($isSealingTable || $isScrutinyTable || $isBenchTable) ? 'Receive File' : 'Receive (QR Scan)') ?></a>
         <?php endif; ?>
         <?php if (AccessControl::hasPermission($authUser, 'MOVEMENT_DISPATCH')): ?>
-            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= ($isHallTable || $isCopyTable) ? 'Dispatch' : (($isSealingTable || $isScrutinyTable || $isBenchTable) ? 'Dispatch File' : 'Dispatch (QR Scan)') ?></a>
+            <a class="btn btn-primary btn-sm" href="/movement/dispatch.php"><?= ($isHallTable || $isCopyTable || $isStenoTable) ? 'Dispatch' : (($isSealingTable || $isScrutinyTable || $isBenchTable) ? 'Dispatch File' : 'Dispatch (QR Scan)') ?></a>
         <?php endif; ?>
         <span class="badge <?= !empty($table['is_active']) ? 'badge-active' : 'badge-inactive' ?>">
             <?= !empty($table['is_active']) ? 'Table Active' : 'Table Inactive' ?>
@@ -175,8 +182,8 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
             <div class="stat-note">Return dispatches awaiting receipt</div>
         </article>
     </section>
-<?php elseif ($isHallTable): ?>
-    <section class="stats-grid" aria-label="Court Hall Work Table Movement Summary">
+<?php elseif ($isHallTable || $isStenoTable): ?>
+    <section class="stats-grid" aria-label="<?= $isStenoTable ? 'Steno Work Table Movement Summary' : 'Court Hall Work Table Movement Summary' ?>">
         <article class="stat-card">
             <div class="stat-label">Incoming Files</div>
             <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>

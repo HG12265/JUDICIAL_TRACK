@@ -296,7 +296,7 @@ final class OrganisationService
 
         $stmt = $pdo->prepare(
             "SELECT s.section_id, s.section_type_id, s.court_id, s.section_code, s.section_name,
-                    s.scope_level, s.is_active, s.created_at, s.updated_at,
+                    s.scope_level, s.steno_division, s.is_active, s.created_at, s.updated_at,
                     st.type_code, st.type_name,
                     c.court_code, c.court_name,
                     COUNT(DISTINCT tbl.table_id) AS table_count,
@@ -332,6 +332,39 @@ final class OrganisationService
         return $row !== false ? $row : null;
     }
 
+    /**
+     * Format human-readable label for a configured Steno division.
+     */
+    public static function formatStenoDivisionLabel(?string $division): string
+    {
+        return match (strtoupper(trim((string) ($division ?? '')))) {
+            'CIVIL' => 'Civil Steno (Civil Judgement)',
+            'CRIME' => 'Crime Steno (Criminal Questioning / Judgement)',
+            default => 'Steno Section (Unspecified Division)',
+        };
+    }
+
+    /**
+     * Validate optional/required steno_division against section type code.
+     */
+    private static function normalizeStenoDivision(string $typeCode, mixed $raw): ?string
+    {
+        $val = strtoupper(trim((string) ($raw ?? '')));
+        if ($typeCode !== 'STENO') {
+            if ($val !== '') {
+                throw new InvalidArgumentException('Steno Division can only be assigned to a Steno Section.');
+            }
+            return null;
+        }
+        if ($val === '') {
+            return null;
+        }
+        if (!in_array($val, ['CIVIL', 'CRIME'], true)) {
+            throw new InvalidArgumentException('Steno Division must be Civil (CIVIL) or Crime (CRIME).');
+        }
+        return $val;
+    }
+
     public static function createSection(PDO $pdo, array $input, int $actorUserId, ?string $ip): int
     {
         $courtId = Validator::validatePositiveInt($input['court_id'] ?? null, 'Court');
@@ -355,6 +388,8 @@ final class OrganisationService
                 throw new RuntimeException('Invalid section type for a court-specific section. Common Filing Section cannot be duplicated under courts.');
             }
 
+            $stenoDivision = self::normalizeStenoDivision((string) $typeRow['type_code'], $input['steno_division'] ?? null);
+
             $dup = $pdo->prepare(
                 'SELECT 1 FROM sections
                  WHERE section_code = :code
@@ -367,8 +402,8 @@ final class OrganisationService
             }
 
             $stmt = $pdo->prepare(
-                "INSERT INTO sections (section_type_id, court_id, section_code, section_name, scope_level, is_active)
-                 VALUES (:tid, :cid, :code, :name, 'COURT', TRUE)
+                "INSERT INTO sections (section_type_id, court_id, section_code, section_name, scope_level, steno_division, is_active)
+                 VALUES (:tid, :cid, :code, :name, 'COURT', :sdiv, TRUE)
                  RETURNING section_id"
             );
             $stmt->execute([
@@ -376,6 +411,7 @@ final class OrganisationService
                 ':cid'  => $courtId,
                 ':code' => $sectionCode,
                 ':name' => $sectionName,
+                ':sdiv' => $stenoDivision,
             ]);
             $sectionId = (int) $stmt->fetchColumn();
 
@@ -388,11 +424,12 @@ final class OrganisationService
                 (string) $sectionId,
                 null,
                 [
-                    'scope'        => 'COURT:' . $court['court_code'] . '/SECTION:' . $sectionCode,
-                    'section_code' => $sectionCode,
-                    'section_name' => $sectionName,
-                    'type_code'    => $typeRow['type_code'],
-                    'result'       => 'SUCCESS',
+                    'scope'          => 'COURT:' . $court['court_code'] . '/SECTION:' . $sectionCode,
+                    'section_code'   => $sectionCode,
+                    'section_name'   => $sectionName,
+                    'type_code'      => $typeRow['type_code'],
+                    'steno_division' => $stenoDivision,
+                    'result'         => 'SUCCESS',
                 ],
                 $ip
             );
@@ -421,13 +458,15 @@ final class OrganisationService
             }
 
             $typeStmt = $pdo->prepare(
-                "SELECT section_type_id, scope_level FROM section_types WHERE section_type_id = :tid AND is_active = TRUE LIMIT 1"
+                "SELECT section_type_id, type_code, scope_level FROM section_types WHERE section_type_id = :tid AND is_active = TRUE LIMIT 1"
             );
             $typeStmt->execute([':tid' => $sectionTypeId]);
             $typeRow = $typeStmt->fetch();
             if ($typeRow === false || $typeRow['scope_level'] !== 'COURT') {
                 throw new RuntimeException('Selected section type is invalid for court sections.');
             }
+
+            $stenoDivision = self::normalizeStenoDivision((string) $typeRow['type_code'], $input['steno_division'] ?? null);
 
             $dup = $pdo->prepare(
                 'SELECT 1 FROM sections
@@ -447,12 +486,13 @@ final class OrganisationService
 
             $pdo->prepare(
                 'UPDATE sections
-                 SET section_type_id = :tid, section_code = :code, section_name = :name
+                 SET section_type_id = :tid, section_code = :code, section_name = :name, steno_division = :sdiv
                  WHERE section_id = :sid'
             )->execute([
                 ':tid'  => $sectionTypeId,
                 ':code' => $sectionCode,
                 ':name' => $sectionName,
+                ':sdiv' => $stenoDivision,
                 ':sid'  => $sectionId,
             ]);
 
@@ -464,14 +504,16 @@ final class OrganisationService
                 'sections',
                 (string) $sectionId,
                 [
-                    'section_code' => $before['section_code'],
-                    'section_name' => $before['section_name'],
+                    'section_code'   => $before['section_code'],
+                    'section_name'   => $before['section_name'],
+                    'steno_division' => $before['steno_division'] ?? null,
                 ],
                 [
-                    'scope'        => 'COURT:' . $before['court_code'] . '/SECTION:' . $sectionCode,
-                    'section_code' => $sectionCode,
-                    'section_name' => $sectionName,
-                    'result'       => 'SUCCESS',
+                    'scope'          => 'COURT:' . $before['court_code'] . '/SECTION:' . $sectionCode,
+                    'section_code'   => $sectionCode,
+                    'section_name'   => $sectionName,
+                    'steno_division' => $stenoDivision,
+                    'result'         => 'SUCCESS',
                 ],
                 $ip
             );

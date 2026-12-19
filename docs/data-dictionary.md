@@ -28,6 +28,8 @@ Catalogs canonical section roles (`COMMON_FILING`, `SEALING`, `SCRUTINY`, `BENCH
 Stores the single district-level Common Filing Section (`court_id IS NULL`, `scope_level = 'DISTRICT'`) and court-specific sections (`court_id IS NOT NULL`, `scope_level = 'COURT'`).
 - **PK:** `section_id` (`BIGSERIAL`)
 - **Generated Column:** `scope_court_key` (`COALESCE(court_id::TEXT, 'DISTRICT')`) used in composite foreign keys to avoid `MATCH SIMPLE` NULL-bypass defects.
+- **Phase 13 Column:** `steno_division` (`VARCHAR(20) NULL`, CHECK `steno_division IS NULL OR steno_division IN ('CIVIL', 'CRIME')`) — identifies `CIVIL` (Civil Judgement) vs `CRIME` (Criminal Questioning / Judgement) for `STENO` sections. Always `NULL` for non-Steno sections.
+- **Phase 13 Workflow Rules & Purpose:** Adds `movement_purposes.purpose_code = 'STENO_RETURN'` and same-court `workflow_rules`: `BENCH_TO_STENO_CIVIL`, `BENCH_TO_STENO_CRIME`, `STENO_CIVIL_TO_BENCH`, `STENO_CRIME_TO_BENCH` (preserving existing `BENCH_TO_STENO`). Physical case bundle tracking only; no judgement/typing/questioning/hearing tables exist.
 - **Unique Indexes:** `uq_sections_single_district_type` enforces a single district-level Common Filing Section; `uq_sections_court_name` prevents duplicate section names per court.
 
 ### `section_sub_units`

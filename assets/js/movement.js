@@ -92,7 +92,8 @@
         sections.forEach(function (s) {
             var opt = document.createElement('option');
             opt.value = String(s.section_id);
-            opt.textContent = s.section_name + ' (' + s.section_code + ')';
+            var divSuffix = s.steno_division_label ? ' [' + s.steno_division_label + ']' : '';
+            opt.textContent = s.section_name + divSuffix + ' (' + s.section_code + ')';
             if (prefillSectionId && String(s.section_id) === String(prefillSectionId)) {
                 opt.selected = true;
             }
@@ -270,15 +271,10 @@
                 addMetaRow('Case Type', item.case_type_label || item.case_type || '—');
                 addMetaRow('Bundle Reference', item.bundle_reference_number || '—');
                 if (isBundle) {
-                    var docSummary = String(item.document_count || 0) + ' total (' + String(payload.present_docs_count || 0) + ' in bundle';
-                    if (payload.detached_docs_count) {
-                        docSummary += ', ' + String(payload.detached_docs_count) + ' detached';
-                    }
-                    if (payload.pending_reinsertion_docs_count) {
-                        docSummary += ', ' + String(payload.pending_reinsertion_docs_count) + ' pending reinsertion';
-                    }
-                    docSummary += ')';
-                    addMetaRow('Registered Documents', docSummary);
+                    addMetaRow('Total Registered Documents', String(item.document_count || 0));
+                    addMetaRow('Present in Bundle', String(payload.present_docs_count || 0));
+                    addMetaRow('Separately Issued', String(payload.detached_docs_count || 0));
+                    addMetaRow('Pending Reinsertion', String(payload.pending_reinsertion_docs_count || 0));
                     addMetaRow('Responsible Court', item.responsible_court_name || '—');
                     if (item.sealing_status_label) {
                         addMetaRow('Sealing Status', item.sealing_status_label);

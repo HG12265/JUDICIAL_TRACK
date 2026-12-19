@@ -92,7 +92,7 @@ final class WorkspaceNav
             return ['title' => 'Scrutiny & File Movement', 'items' => $mvItems];
         }
 
-        if ($sectionTypeCode === 'BENCH_CLERK' || $sectionTypeCode === 'COURT_HALL' || $sectionTypeCode === 'COPY') {
+        if ($sectionTypeCode === 'BENCH_CLERK' || $sectionTypeCode === 'COURT_HALL' || $sectionTypeCode === 'COPY' || $sectionTypeCode === 'STENO') {
             if (AccessControl::hasPermission($authUser, 'MOVEMENT_RECEIVE')) {
                 $mvItems[] = ['key' => 'mv_receive', 'label' => 'Receive', 'href' => '/movement/receive.php', 'icon' => '&#8601;'];
             }
@@ -100,7 +100,7 @@ final class WorkspaceNav
                 $mvItems[] = ['key' => 'mv_dispatch', 'label' => 'Dispatch', 'href' => '/movement/dispatch.php', 'icon' => '&#8599;'];
             }
             $mvItems[] = ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'];
-            if (in_array($sectionTypeCode, ['COURT_HALL', 'COPY'], true)) {
+            if (in_array($sectionTypeCode, ['COURT_HALL', 'COPY', 'STENO'], true)) {
                 $mvItems[] = ['key' => 'mv_custody', 'label' => 'In My Custody', 'href' => '/movement/custody.php', 'icon' => '&#9745;'];
             }
             $mvItems[] = ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'];
@@ -142,7 +142,7 @@ final class WorkspaceNav
                     ['key' => 'bench_issues', 'label' => 'Temporary Issues', 'href' => '/bench/issues.php', 'icon' => '&#8644;'],
                 ],
             ];
-        } elseif (in_array($typeCode, ['COURT_HALL', 'COPY'], true)) {
+        } elseif (in_array($typeCode, ['COURT_HALL', 'COPY', 'STENO'], true)) {
             $groups = [
                 'Overview' => [
                     ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/section/dashboard.php', 'icon' => '&#9638;'],
@@ -195,7 +195,7 @@ final class WorkspaceNav
                     ['key' => 'bench_issues', 'label' => 'Temporary Issues', 'href' => '/bench/issues.php', 'icon' => '&#8644;'],
                 ],
             ];
-        } elseif (in_array($typeCode, ['COURT_HALL', 'COPY'], true)) {
+        } elseif (in_array($typeCode, ['COURT_HALL', 'COPY', 'STENO'], true)) {
             $groups = [
                 'Overview' => [
                     ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/table/dashboard.php', 'icon' => '&#9638;'],

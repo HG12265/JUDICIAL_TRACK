@@ -15,9 +15,9 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string
 final class WorkflowValidationService
 {
     /**
-     * Strictly enabled workflow routes up through Phase 10.
-     * Copy (Phase 12), Steno (Phase 13), Scrutiny Transfer (Phase 14),
-     * Miscellaneous (Phase 15), and Record/Store archival routes remain gated.
+     * Strictly enabled workflow routes up through Phase 13.
+     * Scrutiny Transfer (Phase 14), Miscellaneous (Phase 15),
+     * and Record/Store archival routes remain gated.
      *
      * @var array<int, string>
      */
@@ -29,6 +29,10 @@ final class WorkflowValidationService
         'COURTHALL_TO_BENCH',
         'BENCH_TO_COPY_DOCUMENT',
         'COPY_DOCUMENT_TO_BENCH',
+        'BENCH_TO_STENO_CIVIL',
+        'BENCH_TO_STENO_CRIME',
+        'STENO_CIVIL_TO_BENCH',
+        'STENO_CRIME_TO_BENCH',
     ];
 
     /**
@@ -113,9 +117,13 @@ final class WorkflowValidationService
 
         $targetBenchSectionId = null;
         $targetBenchTableId = null;
-        if ($srcTypeCode === 'COURT_HALL') {
+        if (in_array($srcTypeCode, ['COURT_HALL', 'STENO'], true)) {
             if ($entityKind !== 'CASE_BUNDLE') {
-                return $blocked('Only physical case bundles temporarily issued to a Court Hall can be returned to the concerned Bench Clerk.');
+                return $blocked(
+                    $srcTypeCode === 'STENO'
+                        ? 'Steno Section tracks physical case bundles only. Individual document QR movement is not authorised for Steno Section.'
+                        : 'Only physical case bundles temporarily issued to a Court Hall can be returned to the concerned Bench Clerk.'
+                );
             }
             $respSecId = !empty($item['responsible_bench_section_id']) ? (int) $item['responsible_bench_section_id'] : 0;
             $respTblId = !empty($item['responsible_bench_table_id']) ? (int) $item['responsible_bench_table_id'] : null;
@@ -128,6 +136,9 @@ final class WorkflowValidationService
             $tiStmt->execute([':bid' => (int) ($item['bundle_id'] ?? 0)]);
             $openTi = $tiStmt->fetch();
             if ($openTi !== false) {
+                if ($srcTypeCode === 'STENO' && (string) $openTi['issue_status'] !== 'RECEIVED_AT_DESTINATION') {
+                    return $blocked('Bundle receipt at Steno Section must be acknowledged before dispatching return.');
+                }
                 $targetBenchSectionId = (int) $openTi['responsible_bench_section_id'];
                 $targetBenchTableId = $openTi['responsible_bench_table_id'] !== null ? (int) $openTi['responsible_bench_table_id'] : null;
             } elseif ($respSecId > 0) {
@@ -164,9 +175,15 @@ final class WorkflowValidationService
 
         $ruleCodes = self::IMPLEMENTED_RULE_CODES;
         if ($srcTypeCode === 'BENCH_CLERK') {
-            $ruleCodes = $entityKind === 'DOCUMENT' ? ['BENCH_TO_COPY_DOCUMENT'] : ['BENCH_TO_COURTHALL'];
+            $ruleCodes = $entityKind === 'DOCUMENT'
+                ? ['BENCH_TO_COPY_DOCUMENT']
+                : ['BENCH_TO_COURTHALL', 'BENCH_TO_STENO_CIVIL', 'BENCH_TO_STENO_CRIME'];
         } elseif ($srcTypeCode === 'COPY') {
             $ruleCodes = ['COPY_DOCUMENT_TO_BENCH'];
+        } elseif ($srcTypeCode === 'STENO') {
+            $ruleCodes = ['STENO_CIVIL_TO_BENCH', 'STENO_CRIME_TO_BENCH'];
+        } elseif ($srcTypeCode === 'COURT_HALL') {
+            $ruleCodes = ['COURTHALL_TO_BENCH'];
         }
         $ruleListSql = "'" . implode("','", $ruleCodes) . "'";
 
@@ -211,7 +228,7 @@ final class WorkflowValidationService
              ORDER BY display_order ASC, court_name ASC"
         )->fetchAll();
 
-        $secSql = "SELECT s.section_id, s.court_id, s.section_code, s.section_name, st.type_code, st.type_name
+        $secSql = "SELECT s.section_id, s.court_id, s.section_code, s.section_name, s.steno_division, st.type_code, st.type_name
                    FROM sections s
                    JOIN section_types st ON st.section_type_id = s.section_type_id
                    WHERE s.is_active = TRUE
@@ -223,7 +240,7 @@ final class WorkflowValidationService
         if ($srcTypeCode === 'COMMON_FILING' && $intendedSealingId !== null) {
             $secSql .= ' AND s.section_id = :seal_id';
             $secParams[':seal_id'] = $intendedSealingId;
-        } elseif (in_array($srcTypeCode, ['COURT_HALL', 'COPY'], true) && $targetBenchSectionId !== null) {
+        } elseif (in_array($srcTypeCode, ['COURT_HALL', 'STENO', 'COPY'], true) && $targetBenchSectionId !== null) {
             $secSql .= ' AND s.section_id = :bench_ret_id';
             $secParams[':bench_ret_id'] = $targetBenchSectionId;
         }
@@ -231,6 +248,19 @@ final class WorkflowValidationService
         $secStmt = $pdo->prepare($secSql);
         $secStmt->execute($secParams);
         $sections = $secStmt->fetchAll();
+        foreach ($sections as &$secOpt) {
+            if (($secOpt['type_code'] ?? '') === 'STENO') {
+                $div = strtoupper((string) ($secOpt['steno_division'] ?? ''));
+                $secOpt['steno_division_label'] = match ($div) {
+                    'CIVIL' => 'Civil Judgement',
+                    'CRIME' => 'Criminal Questioning / Judgement',
+                    default => null,
+                };
+            } else {
+                $secOpt['steno_division_label'] = null;
+            }
+        }
+        unset($secOpt);
 
         $tables = [];
         if (count($sections) > 0) {
@@ -239,7 +269,7 @@ final class WorkflowValidationService
                        FROM section_tables
                        WHERE is_active = TRUE AND section_id IN ($secIds)";
             $tblParams = [];
-            if (in_array($srcTypeCode, ['COURT_HALL', 'COPY'], true) && $targetBenchTableId !== null) {
+            if (in_array($srcTypeCode, ['COURT_HALL', 'STENO', 'COPY'], true) && $targetBenchTableId !== null) {
                 $tblSql .= ' AND table_id = :bench_ret_tid';
                 $tblParams[':bench_ret_tid'] = $targetBenchTableId;
             }
@@ -259,7 +289,7 @@ final class WorkflowValidationService
                     break;
                 }
             }
-        } elseif (in_array($srcTypeCode, ['COURT_HALL', 'COPY'], true) && $targetBenchSectionId !== null) {
+        } elseif (in_array($srcTypeCode, ['COURT_HALL', 'STENO', 'COPY'], true) && $targetBenchSectionId !== null) {
             foreach ($sections as $s) {
                 if ((int) $s['section_id'] === $targetBenchSectionId) {
                     $prefillSectionId = $targetBenchSectionId;
@@ -277,8 +307,12 @@ final class WorkflowValidationService
                 ? match ($srcTypeCode) {
                     'SEALING'     => 'No active Scrutiny (Sheristadar) Section is configured for this court. Configure an active Scrutiny Section before dispatching sealed bundles.',
                     'SCRUTINY'    => 'No active Bench Clerk Section is configured for this court. Configure an active Bench Clerk Section before dispatching verified bundles.',
-                    'BENCH_CLERK' => 'No active Court Hall Section is configured for this court. Configure an active Court Hall Section before issuing bundles temporarily.',
+                    'BENCH_CLERK' => $entityKind === 'DOCUMENT'
+                        ? 'No active Copy Section is configured for this court. Configure an active Copy Section before dispatching individual documents.'
+                        : 'No active Court Hall or Steno Section is configured for this court. Configure an active Court Hall or Steno Section before issuing bundles temporarily.',
                     'COURT_HALL'  => 'The concerned Bench Clerk Section for this case is inactive or missing.',
+                    'STENO'       => 'The concerned Bench Clerk Section for this case is inactive or missing.',
+                    'COPY'        => 'The concerned Bench Clerk Section for this document is inactive or missing.',
                     default       => 'No active authorised destination section is configured for this court route.',
                 }
                 : null,
@@ -388,6 +422,9 @@ final class WorkflowValidationService
         if ($srcTypeCode === 'COURT_HALL' && $entityKind !== 'CASE_BUNDLE') {
             throw new RuntimeException('Only physical case bundles can be returned from Court Hall.');
         }
+        if ($srcTypeCode === 'STENO' && $entityKind !== 'CASE_BUNDLE') {
+            throw new RuntimeException('Steno Section tracks physical case bundles only. Individual document QR movement is not authorised for Steno Section.');
+        }
         if ($srcTypeCode === 'COPY' && $entityKind !== 'DOCUMENT') {
             throw new RuntimeException('Only individual physical documents can be returned from Copy Section.');
         }
@@ -408,7 +445,7 @@ final class WorkflowValidationService
         }
 
         $secStmt = $pdo->prepare(
-            "SELECT s.section_id, s.court_id, s.section_code, s.section_name, s.scope_level, s.is_active,
+            "SELECT s.section_id, s.court_id, s.section_code, s.section_name, s.steno_division, s.scope_level, s.is_active,
                     st.section_type_id, st.type_code, st.type_name
              FROM sections s
              JOIN section_types st ON st.section_type_id = s.section_type_id
@@ -450,7 +487,19 @@ final class WorkflowValidationService
         // Enforce workflow_rules strictly on active implemented routes only
         $allowedRuleCodes = self::IMPLEMENTED_RULE_CODES;
         if ($srcTypeCode === 'BENCH_CLERK') {
-            $allowedRuleCodes = $entityKind === 'DOCUMENT' ? ['BENCH_TO_COPY_DOCUMENT'] : ['BENCH_TO_COURTHALL'];
+            if ($entityKind === 'DOCUMENT') {
+                $allowedRuleCodes = ['BENCH_TO_COPY_DOCUMENT'];
+            } elseif (($secRow['type_code'] ?? '') === 'STENO') {
+                $destDiv = strtoupper((string) ($secRow['steno_division'] ?? ''));
+                $allowedRuleCodes = [$destDiv === 'CRIME' ? 'BENCH_TO_STENO_CRIME' : 'BENCH_TO_STENO_CIVIL'];
+            } else {
+                $allowedRuleCodes = ['BENCH_TO_COURTHALL'];
+            }
+        } elseif ($srcTypeCode === 'STENO') {
+            $actorDiv = strtoupper((string) ($actor['steno_division'] ?? ''));
+            $allowedRuleCodes = [$actorDiv === 'CRIME' ? 'STENO_CRIME_TO_BENCH' : 'STENO_CIVIL_TO_BENCH'];
+        } elseif ($srcTypeCode === 'COURT_HALL') {
+            $allowedRuleCodes = ['COURTHALL_TO_BENCH'];
         } elseif ($srcTypeCode === 'COPY') {
             $allowedRuleCodes = ['COPY_DOCUMENT_TO_BENCH'];
         }
@@ -490,15 +539,18 @@ final class WorkflowValidationService
         if ($srcTypeCode === 'BENCH_CLERK') {
             $expectedReturnSectionId = (int) $actor['section_id'];
             $expectedReturnTableId = $actor['role_code'] === 'TABLE_STAFF' ? (int) $actor['table_id'] : null;
-        } elseif ($srcTypeCode === 'COURT_HALL') {
+        } elseif (in_array($srcTypeCode, ['COURT_HALL', 'STENO'], true)) {
             $tiStmt = $pdo->prepare(
-                "SELECT responsible_bench_section_id, responsible_bench_table_id
+                "SELECT responsible_bench_section_id, responsible_bench_table_id, issue_status
                  FROM temporary_issues
                  WHERE bundle_id = :bid AND issue_status <> 'RETURNED_TO_BENCH_CLERK'
                  LIMIT 1"
             );
             $tiStmt->execute([':bid' => (int) ($item['bundle_id'] ?? 0)]);
             $openTi = $tiStmt->fetch();
+            if ($srcTypeCode === 'STENO' && $openTi !== false && (string) $openTi['issue_status'] !== 'RECEIVED_AT_DESTINATION') {
+                throw new RuntimeException('Cannot dispatch return until Steno Section receipt is acknowledged.');
+            }
             $reqSecId = $openTi !== false
                 ? (int) $openTi['responsible_bench_section_id']
                 : (!empty($item['responsible_bench_section_id']) ? (int) $item['responsible_bench_section_id'] : 0);
@@ -545,6 +597,16 @@ final class WorkflowValidationService
             }
         }
 
+        $secDisplayName = (string) $secRow['section_name'];
+        if (($secRow['type_code'] ?? '') === 'STENO') {
+            $div = strtoupper((string) ($secRow['steno_division'] ?? ''));
+            if ($div === 'CIVIL' && stripos($secDisplayName, 'civil') === false) {
+                $secDisplayName .= ' (Civil Judgement)';
+            } elseif ($div === 'CRIME' && stripos($secDisplayName, 'crime') === false && stripos($secDisplayName, 'criminal') === false) {
+                $secDisplayName .= ' (Criminal Questioning / Judgement)';
+            }
+        }
+
         return [
             'destination_type'           => 'INTERNAL',
             'destination_type_code'      => (string) $secRow['type_code'],
@@ -556,7 +618,7 @@ final class WorkflowValidationService
             'other_destination_text'     => null,
             'expected_return_section_id' => $expectedReturnSectionId,
             'expected_return_table_id'   => $expectedReturnTableId,
-            'destination_label'          => (string) $courtRow['court_name'] . ' — ' . (string) $secRow['section_name'] . $tableLabel,
+            'destination_label'          => (string) $courtRow['court_name'] . ' — ' . $secDisplayName . $tableLabel,
         ];
     }
 }

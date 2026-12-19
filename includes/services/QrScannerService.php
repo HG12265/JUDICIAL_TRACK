@@ -267,6 +267,25 @@ final class QrScannerService
                     );
                     throw new RuntimeException($docChk['reason']);
                 }
+            } elseif (($actor['section_type_code'] ?? '') === 'STENO' && $kind === 'DOCUMENT') {
+                AuditService::log(
+                    $pdo,
+                    (int) $authUser['user_id'],
+                    'DISPATCH_RECEIPT',
+                    'UNAUTHORISED_STENO_MOVEMENT_DENIED',
+                    'tracked_entities',
+                    (string) $teId,
+                    null,
+                    [
+                        'scope'       => $actor['scope_label'],
+                        'mode'        => 'dispatch',
+                        'entity_kind' => $kind,
+                        'reason'      => 'STENO_BUNDLE_ONLY',
+                        'result'      => 'DENIED',
+                    ],
+                    $ip
+                );
+                throw new RuntimeException('Steno Section tracks physical case bundles only. Individual document QR movement is not authorised for Steno Section.');
             }
 
             $destOptions = WorkflowValidationService::getDispatchDestinationOptions($pdo, $actor, $item);
@@ -293,6 +312,26 @@ final class QrScannerService
                         ? 'No active IN TRANSIT dispatch exists to acknowledge for this QR code.'
                         : 'This incoming dispatch is not addressed to your authorised court, section, or physical work table.'
                 );
+            }
+            if (($actor['section_type_code'] ?? '') === 'STENO' && $kind === 'DOCUMENT') {
+                AuditService::log(
+                    $pdo,
+                    (int) $authUser['user_id'],
+                    'DISPATCH_RECEIPT',
+                    'UNAUTHORISED_STENO_MOVEMENT_DENIED',
+                    'tracked_entities',
+                    (string) $teId,
+                    null,
+                    [
+                        'scope'       => $actor['scope_label'],
+                        'mode'        => 'receive',
+                        'entity_kind' => $kind,
+                        'reason'      => 'STENO_BUNDLE_ONLY',
+                        'result'      => 'DENIED',
+                    ],
+                    $ip
+                );
+                throw new RuntimeException('Steno Section tracks physical case bundles only. Individual document QR receipt is not authorised for Steno Section.');
             }
             if (($actor['section_type_code'] ?? '') === 'BENCH_CLERK' && $kind === 'CASE_BUNDLE') {
                 $bRecChk = BenchClerkService::validateBenchClerkReceiptEligibility($pdo, $actor, $item, $activeMv);

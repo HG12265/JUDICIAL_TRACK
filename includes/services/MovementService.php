@@ -32,6 +32,7 @@ final class MovementService
         $remarks = Validator::cleanString((string) ($input['dispatch_remarks'] ?? ''), 1000);
         $unsealedAudit = null;
         $incompleteScrutinyAudit = null;
+        $stenoDeniedAudit = null;
 
         $pdo->beginTransaction();
         try {
@@ -220,10 +221,15 @@ final class MovementService
             $mvRow = $insMv->fetch();
             $movementId = (int) $mvRow['movement_id'];
 
+            if ($kind === 'DOCUMENT' && ($actor['section_type_code'] ?? '') === 'STENO') {
+                $stenoDeniedAudit = ['teid' => $teId, 'kind' => $kind, 'item_ref' => $itemRef, 'reason' => 'STENO_BUNDLE_ONLY'];
+                throw new RuntimeException('Steno Section tracks physical case bundles only. Individual document QR movement is not authorised for Steno Section.');
+            }
+
             if ($kind === 'CASE_BUNDLE' && $dest['destination_type'] === 'INTERNAL') {
                 if (($actor['section_type_code'] ?? '') === 'BENCH_CLERK') {
                     BenchClerkService::recordTemporaryIssueOnDispatchInTx($pdo, $actor, $item, $dest, $movementId, $remarks, $ip);
-                } elseif (($actor['section_type_code'] ?? '') === 'COURT_HALL') {
+                } elseif (in_array((string) ($actor['section_type_code'] ?? ''), ['COURT_HALL', 'STENO'], true)) {
                     BenchClerkService::handleTemporaryReturnDispatchInTx($pdo, $actor, $item, $dest, $movementId, $ip);
                 }
             } elseif ($kind === 'DOCUMENT' && $dest['destination_type'] === 'INTERNAL') {
@@ -383,6 +389,26 @@ final class MovementService
                     $ip
                 );
             }
+            if ($stenoDeniedAudit !== null) {
+                AuditService::log(
+                    $pdo,
+                    $actor['user_id'],
+                    'DISPATCH_RECEIPT',
+                    'UNAUTHORISED_STENO_MOVEMENT_DENIED',
+                    'tracked_entities',
+                    (string) $stenoDeniedAudit['teid'],
+                    null,
+                    [
+                        'scope'          => $actor['scope_label'],
+                        'entity_kind'    => $stenoDeniedAudit['kind'],
+                        'item_reference' => $stenoDeniedAudit['item_ref'],
+                        'token_suffix'   => QrCodeService::maskTokenForAudit($token),
+                        'reason'         => $stenoDeniedAudit['reason'],
+                        'result'         => 'DENIED',
+                    ],
+                    $ip
+                );
+            }
             throw $e;
         }
     }
@@ -461,7 +487,9 @@ final class MovementService
                 $denialAudit = [
                     'action' => $isBenchReturnDenial
                         ? 'UNAUTHORISED_RETURN_REJECTED'
-                        : ($kind === 'DOCUMENT' ? 'UNAUTHORISED_DOCUMENT_MOVEMENT_DENIED' : 'UNAUTHORISED_MOVEMENT_DENIED'),
+                        : (($actor['section_type_code'] ?? '') === 'STENO'
+                            ? 'UNAUTHORISED_STENO_MOVEMENT_DENIED'
+                            : ($kind === 'DOCUMENT' ? 'UNAUTHORISED_DOCUMENT_MOVEMENT_DENIED' : 'UNAUTHORISED_MOVEMENT_DENIED')),
                     'table'  => 'movements',
                     'id'     => (string) $mv['movement_id'],
                     'after'  => [
@@ -550,12 +578,12 @@ final class MovementService
                 $isSealingReceiver = ($actor['section_type_code'] ?? '') === 'SEALING';
                 $isScrutinyReceiver = ($actor['section_type_code'] ?? '') === 'SCRUTINY';
                 $isBenchReceiver = ($actor['section_type_code'] ?? '') === 'BENCH_CLERK';
-                $isCourtHallReceiver = ($actor['section_type_code'] ?? '') === 'COURT_HALL';
+                $isTempDestReceiver = in_array((string) ($actor['section_type_code'] ?? ''), ['COURT_HALL', 'STENO'], true);
                 $benchReceiptInfo = ['is_return' => false];
 
                 if ($isBenchReceiver) {
                     $benchReceiptInfo = BenchClerkService::handleBenchClerkBundleReceiptInTx($pdo, $actor, $bRow, $mv, $receiptId, $ip);
-                } elseif ($isCourtHallReceiver) {
+                } elseif ($isTempDestReceiver) {
                     BenchClerkService::handleTemporaryDestinationReceiptInTx($pdo, $actor, $bRow, $movementId, $receiptId, $ip);
                 }
                 if ($isSealingReceiver) {
@@ -670,6 +698,21 @@ final class MovementService
                 $reinsertionStatus = 'NOT_APPLICABLE';
                 $docEventType = 'RECEIPT_ACKNOWLEDGED';
                 $confirmReinsertion = !empty($input['confirm_bundle_reinsertion']) && $input['confirm_bundle_reinsertion'] !== '0';
+
+                if (($actor['section_type_code'] ?? '') === 'STENO') {
+                    $denialAudit = [
+                        'action' => 'UNAUTHORISED_STENO_MOVEMENT_DENIED',
+                        'table'  => 'movements',
+                        'id'     => (string) $movementId,
+                        'after'  => [
+                            'scope'       => $actor['scope_label'],
+                            'entity_kind' => $kind,
+                            'reason'      => 'STENO_BUNDLE_ONLY',
+                            'result'      => 'DENIED',
+                        ],
+                    ];
+                    throw new RuntimeException('Steno Section tracks physical case bundles only. Individual document QR receipt is not authorised for Steno Section.');
+                }
 
                 if (($actor['section_type_code'] ?? '') === 'COPY') {
                     CopyDocumentService::handleCopyDestinationReceiptInTx($pdo, $actor, $dRow, $movementId, $receiptId, $ip);

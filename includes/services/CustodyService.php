@@ -71,7 +71,7 @@ final class CustodyService
         $tableId = !empty($active['table_id']) ? (int) $active['table_id'] : null;
 
         $secStmt = $pdo->prepare(
-            "SELECT s.section_id, s.court_id, s.section_code, s.section_name, s.is_active,
+            "SELECT s.section_id, s.court_id, s.section_code, s.section_name, s.steno_division, s.is_active,
                     st.type_code AS section_type_code, c.is_active AS court_is_active
              FROM sections s
              JOIN section_types st ON st.section_type_id = s.section_type_id
@@ -113,6 +113,7 @@ final class CustodyService
             'section_name'      => (string) $secRow['section_name'],
             'section_code'      => (string) $secRow['section_code'],
             'section_type_code' => (string) $secRow['section_type_code'],
+            'steno_division'    => $secRow['steno_division'] !== null ? (string) $secRow['steno_division'] : null,
             'table_id'          => $tableId,
             'table_name'        => $active['table_name'] ?? null,
             'table_code'        => $active['table_code'] ?? null,

@@ -524,7 +524,7 @@ final class WorkspaceScopeService
     public static function getScopedSectionTable(PDO $pdo, int $courtId, int $sectionId, int $tableId): ?array
     {
         $stmt = $pdo->prepare(
-            'SELECT st.*, s.section_code, s.section_name, c.court_code, c.court_name
+            'SELECT st.*, s.section_code, s.section_name, s.steno_division, c.court_code, c.court_name
              FROM section_tables st
              JOIN sections s ON s.section_id = st.section_id
              JOIN courts c ON c.court_id = st.court_id

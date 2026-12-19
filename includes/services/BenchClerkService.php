@@ -499,6 +499,18 @@ final class BenchClerkService
                     $auditData,
                     $ip
                 );
+            } elseif (($tiMeta['destination_section_type_code'] ?? '') === 'STENO') {
+                AuditService::log(
+                    $pdo,
+                    (int) $actor['user_id'],
+                    'DISPATCH_RECEIPT',
+                    'STENO_RETURN_RECEIVED',
+                    'temporary_issues',
+                    (string) $tiId,
+                    ['issue_status' => 'RETURN_IN_TRANSIT'],
+                    $auditData,
+                    $ip
+                );
             }
 
             return [
@@ -570,6 +582,15 @@ final class BenchClerkService
         $ins->execute();
         $tiId = (int) $ins->fetchColumn();
 
+        $issueAuditData = [
+            'scope'                 => $actor['scope_label'],
+            'case_id'               => (int) $item['case_id'],
+            'permanent_case_number' => (string) $item['permanent_case_number'],
+            'outbound_movement_id'  => $movementId,
+            'destination_label'     => (string) $dest['destination_label'],
+            'issue_status'          => 'OUTBOUND_IN_TRANSIT',
+            'result'                => 'SUCCESS',
+        ];
         AuditService::log(
             $pdo,
             (int) $actor['user_id'],
@@ -578,17 +599,22 @@ final class BenchClerkService
             'temporary_issues',
             (string) $tiId,
             null,
-            [
-                'scope'                 => $actor['scope_label'],
-                'case_id'               => (int) $item['case_id'],
-                'permanent_case_number' => (string) $item['permanent_case_number'],
-                'outbound_movement_id'  => $movementId,
-                'destination_label'     => (string) $dest['destination_label'],
-                'issue_status'          => 'OUTBOUND_IN_TRANSIT',
-                'result'                => 'SUCCESS',
-            ],
+            $issueAuditData,
             $ip
         );
+        if (($dest['destination_type_code'] ?? '') === 'STENO') {
+            AuditService::log(
+                $pdo,
+                (int) $actor['user_id'],
+                'DISPATCH_RECEIPT',
+                'BUNDLE_DISPATCHED_TO_STENO',
+                'temporary_issues',
+                (string) $tiId,
+                null,
+                $issueAuditData + ['rule_code' => (string) ($dest['rule_code'] ?? '')],
+                $ip
+            );
+        }
 
         return $tiId;
     }
@@ -629,6 +655,14 @@ final class BenchClerkService
             ':tiid' => (int) $ti['temporary_issue_id'],
         ]);
 
+        $destRecAuditData = [
+            'scope'                 => $actor['scope_label'],
+            'case_id'               => (int) $bRow['case_id'],
+            'permanent_case_number' => $bRow['permanent_case_number'] ?? null,
+            'outbound_receipt_id'   => $receiptId,
+            'issue_status'          => 'RECEIVED_AT_DESTINATION',
+            'result'                => 'SUCCESS',
+        ];
         AuditService::log(
             $pdo,
             (int) $actor['user_id'],
@@ -637,16 +671,22 @@ final class BenchClerkService
             'temporary_issues',
             (string) $ti['temporary_issue_id'],
             ['issue_status' => 'OUTBOUND_IN_TRANSIT'],
-            [
-                'scope'                 => $actor['scope_label'],
-                'case_id'               => (int) $bRow['case_id'],
-                'permanent_case_number' => $bRow['permanent_case_number'] ?? null,
-                'outbound_receipt_id'   => $receiptId,
-                'issue_status'          => 'RECEIVED_AT_DESTINATION',
-                'result'                => 'SUCCESS',
-            ],
+            $destRecAuditData,
             $ip
         );
+        if (($actor['section_type_code'] ?? '') === 'STENO') {
+            AuditService::log(
+                $pdo,
+                (int) $actor['user_id'],
+                'DISPATCH_RECEIPT',
+                'STENO_BUNDLE_RECEIVED',
+                'temporary_issues',
+                (string) $ti['temporary_issue_id'],
+                ['issue_status' => 'OUTBOUND_IN_TRANSIT'],
+                $destRecAuditData + ['steno_division' => $actor['steno_division'] ?? null],
+                $ip
+            );
+        }
     }
 
     /**
@@ -732,6 +772,18 @@ final class BenchClerkService
                 (string) $ti['temporary_issue_id'],
                 ['issue_status' => 'RECEIVED_AT_DESTINATION'],
                 $retAuditData,
+                $ip
+            );
+        } elseif (($ti['destination_section_type_code'] ?? '') === 'STENO') {
+            AuditService::log(
+                $pdo,
+                (int) $actor['user_id'],
+                'DISPATCH_RECEIPT',
+                'STENO_RETURN_DISPATCHED',
+                'temporary_issues',
+                (string) $ti['temporary_issue_id'],
+                ['issue_status' => 'RECEIVED_AT_DESTINATION'],
+                $retAuditData + ['steno_division' => $actor['steno_division'] ?? null],
                 $ip
             );
         }
@@ -1076,7 +1128,7 @@ final class BenchClerkService
         $dataSql = "SELECT ti.*, c.permanent_case_number, c.temporary_case_number,
                            cb.bundle_reference_number, cb.current_movement_status,
                            mp.purpose_name,
-                           dcrt.court_name AS dest_court_name, dsec.section_name AS dest_section_name, dtbl.table_name AS dest_table_name,
+                           dcrt.court_name AS dest_court_name, dsec.section_name AS dest_section_name, dsec.steno_division AS dest_steno_division, dtbl.table_name AS dest_table_name,
                            ccrt.court_name AS cur_court_name, csec.section_name AS cur_section_name, ctbl.table_name AS cur_table_name,
                            ist.full_name AS issued_by_name
                     $fromSql
@@ -1093,9 +1145,15 @@ final class BenchClerkService
         $rows = $stmt->fetchAll();
 
         foreach ($rows as &$r) {
+            $destSecName = (string) ($r['dest_section_name'] ?? 'External / Other');
+            if (($r['destination_section_type_code'] ?? '') === 'STENO' && !empty($r['dest_steno_division'])) {
+                $destSecName .= $r['dest_steno_division'] === 'CRIME'
+                    ? ' (Criminal Questioning / Judgement)'
+                    : ' (Civil Judgement)';
+            }
             $r['destination_label'] = CustodyService::buildLocationLabel(
                 $r['dest_court_name'] ?? null,
-                (string) ($r['dest_section_name'] ?? 'External / Other'),
+                $destSecName,
                 $r['dest_table_name'] ?? null
             );
             $r['current_location_label'] = CustodyService::buildLocationLabel(
@@ -1207,7 +1265,7 @@ final class BenchClerkService
 
         $tiStmt = $pdo->prepare(
             "SELECT ti.*, mp.purpose_name,
-                    dcrt.court_name AS dest_court_name, dsec.section_name AS dest_section_name, dtbl.table_name AS dest_table_name,
+                    dcrt.court_name AS dest_court_name, dsec.section_name AS dest_section_name, dsec.steno_division AS dest_steno_division, dtbl.table_name AS dest_table_name,
                     ist.full_name AS issued_by_name,
                     rsec.section_name AS resp_section_name, rtbl.table_name AS resp_table_name
              FROM temporary_issues ti
@@ -1224,9 +1282,15 @@ final class BenchClerkService
         $tiStmt->execute([':cid' => $caseId]);
         $tempIssues = $tiStmt->fetchAll();
         foreach ($tempIssues as &$ti) {
+            $tiDestSecName = (string) ($ti['dest_section_name'] ?? 'External');
+            if (($ti['destination_section_type_code'] ?? '') === 'STENO' && !empty($ti['dest_steno_division'])) {
+                $tiDestSecName .= $ti['dest_steno_division'] === 'CRIME'
+                    ? ' (Criminal Questioning / Judgement)'
+                    : ' (Civil Judgement)';
+            }
             $ti['destination_label'] = CustodyService::buildLocationLabel(
                 $ti['dest_court_name'] ?? null,
-                (string) ($ti['dest_section_name'] ?? 'External'),
+                $tiDestSecName,
                 $ti['dest_table_name'] ?? null
             );
             $ti['expected_return_label'] = CustodyService::buildLocationLabel(

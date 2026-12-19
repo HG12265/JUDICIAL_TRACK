@@ -496,7 +496,7 @@ final class AuthService
                     ua.is_primary, ua.effective_from, ua.effective_until,
                     r.role_code, r.role_name, r.hierarchy_level,
                     c.court_code, c.court_name,
-                    s.section_code, s.section_name, st_type.type_code AS section_type_code,
+                    s.section_code, s.section_name, s.steno_division, st_type.type_code AS section_type_code,
                     tbl.table_code, tbl.table_name
              FROM user_assignments ua
              JOIN roles r ON r.role_id = ua.role_id
