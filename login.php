@@ -36,18 +36,39 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     } else {
         $loginMethod = (string) ($_POST['login_method'] ?? 'password');
 
-        if ($loginMethod === 'staff_qr_pin') {
+        if (in_array($loginMethod, ['staff_qr_pin', 'staff_qr_setup', 'staff_qr_reset'], true)) {
             $activeTab = 'qr';
             $challengeToken = (string) ($_POST['challenge_token'] ?? '');
-            $secretPin = (string) ($_POST['secret_pin'] ?? '');
 
-            $result = StaffQrAuthService::verifyChallengeAndLogin(
-                $pdo,
-                $challengeToken,
-                $secretPin,
-                jt_client_ip(),
-                jt_user_agent()
-            );
+            if ($loginMethod === 'staff_qr_setup') {
+                $result = StaffQrAuthService::activatePinAndLogin(
+                    $pdo,
+                    $challengeToken,
+                    (string) ($_POST['account_password'] ?? ''),
+                    (string) ($_POST['new_pin'] ?? ''),
+                    (string) ($_POST['confirm_pin'] ?? ''),
+                    jt_client_ip(),
+                    jt_user_agent()
+                );
+            } elseif ($loginMethod === 'staff_qr_reset') {
+                $result = StaffQrAuthService::resetPinAndLogin(
+                    $pdo,
+                    $challengeToken,
+                    (string) ($_POST['account_password'] ?? ''),
+                    (string) ($_POST['new_pin'] ?? ''),
+                    (string) ($_POST['confirm_pin'] ?? ''),
+                    jt_client_ip(),
+                    jt_user_agent()
+                );
+            } else {
+                $result = StaffQrAuthService::verifyChallengeAndLogin(
+                    $pdo,
+                    $challengeToken,
+                    (string) ($_POST['secret_pin'] ?? ''),
+                    jt_client_ip(),
+                    jt_user_agent()
+                );
+            }
 
             if ($result['ok']) {
                 if ($result['must_change_password']) {
@@ -280,32 +301,122 @@ $flashes = SessionManager::consumeFlashes();
                 </div>
 
                 <div id="staff-qr-pin-section" hidden>
-                    <form class="auth-form" method="post" action="login.php" autocomplete="off" novalidate>
+                    <form id="staff-qr-login-form" class="auth-form" method="post" action="login.php" autocomplete="off" novalidate data-loading-text="Signing in...">
                         <?= SessionManager::csrfField() ?>
                         <input type="hidden" name="login_method" value="staff_qr_pin">
                         <input type="hidden" name="challenge_token" id="staff-qr-challenge-token" value="">
 
                         <div class="form-field">
                             <label class="form-label" for="staff-secret-pin">
-                                6-Digit Secret PIN <span class="form-required" aria-hidden="true">*</span>
+                                Enter Secret PIN <span class="form-required" aria-hidden="true">*</span>
                             </label>
-                            <input
-                                class="form-input staff-pin-input"
-                                type="password"
-                                id="staff-secret-pin"
-                                name="secret_pin"
-                                inputmode="numeric"
-                                pattern="[0-9]{6}"
-                                maxlength="6"
-                                autocomplete="off"
-                                placeholder="&bull;&bull;&bull;&bull;&bull;&bull;"
-                                required
-                            >
+                            <div class="password-input-wrap">
+                                <input
+                                    class="form-input staff-pin-input"
+                                    type="password"
+                                    id="staff-secret-pin"
+                                    name="secret_pin"
+                                    inputmode="numeric"
+                                    pattern="[0-9]{6}"
+                                    maxlength="6"
+                                    autocomplete="off"
+                                    placeholder="&bull;&bull;&bull;&bull;&bull;&bull;"
+                                    data-pin-numeric
+                                    required
+                                >
+                                <button type="button" class="password-toggle-btn" data-password-toggle="staff-secret-pin" aria-pressed="false" aria-label="Show PIN">Show</button>
+                            </div>
                         </div>
 
                         <div class="staff-qr-pin-actions">
-                            <button type="submit" class="btn btn-primary auth-submit-btn">Verify PIN &amp; Sign In</button>
-                            <button type="button" id="staff-qr-cancel-btn" class="btn btn-secondary">Cancel</button>
+                            <button type="submit" class="btn btn-primary auth-submit-btn">Login</button>
+                        </div>
+
+                        <div class="staff-qr-links">
+                            <button type="button" id="staff-qr-forgot-btn" class="staff-qr-link-btn">Forgot Secret PIN?</button>
+                            <button type="button" id="staff-qr-cancel-btn" class="staff-qr-link-btn">Rescan QR</button>
+                            <button type="button" id="staff-qr-back-login-btn" class="staff-qr-link-btn">Back to Login</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div id="staff-qr-setup-section" hidden>
+                    <h2 id="staff-qr-setup-heading" class="staff-qr-subhead">Set Your Secret PIN</h2>
+                    <form id="staff-qr-setup-form" class="auth-form" method="post" action="login.php" autocomplete="off" novalidate data-loading-text="Processing...">
+                        <?= SessionManager::csrfField() ?>
+                        <input type="hidden" name="login_method" id="staff-qr-setup-method" value="staff_qr_setup">
+                        <input type="hidden" name="challenge_token" id="staff-qr-setup-challenge-token" value="">
+
+                        <div class="form-field">
+                            <label class="form-label" for="staff-setup-password">
+                                Account Password <span class="form-required" aria-hidden="true">*</span>
+                            </label>
+                            <div class="password-input-wrap">
+                                <input
+                                    class="form-input"
+                                    type="password"
+                                    id="staff-setup-password"
+                                    name="account_password"
+                                    autocomplete="current-password"
+                                    maxlength="128"
+                                    required
+                                >
+                                <button type="button" class="password-toggle-btn" data-password-toggle="staff-setup-password" aria-pressed="false" aria-label="Show password">Show</button>
+                            </div>
+                        </div>
+
+                        <div class="form-field">
+                            <label class="form-label" for="staff-setup-new-pin">
+                                New 6-Digit Secret PIN <span class="form-required" aria-hidden="true">*</span>
+                            </label>
+                            <div class="password-input-wrap">
+                                <input
+                                    class="form-input staff-pin-input"
+                                    type="password"
+                                    id="staff-setup-new-pin"
+                                    name="new_pin"
+                                    inputmode="numeric"
+                                    pattern="[0-9]{6}"
+                                    maxlength="6"
+                                    autocomplete="off"
+                                    placeholder="&bull;&bull;&bull;&bull;&bull;&bull;"
+                                    data-pin-numeric
+                                    required
+                                >
+                                <button type="button" class="password-toggle-btn" data-password-toggle="staff-setup-new-pin" aria-pressed="false" aria-label="Show PIN">Show</button>
+                            </div>
+                            <span class="form-help">Avoid repeated digits or sequences like <code>123456</code>.</span>
+                        </div>
+
+                        <div class="form-field">
+                            <label class="form-label" for="staff-setup-confirm-pin">
+                                Confirm Secret PIN <span class="form-required" aria-hidden="true">*</span>
+                            </label>
+                            <div class="password-input-wrap">
+                                <input
+                                    class="form-input staff-pin-input"
+                                    type="password"
+                                    id="staff-setup-confirm-pin"
+                                    name="confirm_pin"
+                                    inputmode="numeric"
+                                    pattern="[0-9]{6}"
+                                    maxlength="6"
+                                    autocomplete="off"
+                                    placeholder="&bull;&bull;&bull;&bull;&bull;&bull;"
+                                    data-pin-numeric
+                                    required
+                                >
+                                <button type="button" class="password-toggle-btn" data-password-toggle="staff-setup-confirm-pin" aria-pressed="false" aria-label="Show confirmation PIN">Show</button>
+                            </div>
+                        </div>
+
+                        <div class="staff-qr-pin-actions">
+                            <button type="submit" id="staff-qr-setup-submit" class="btn btn-primary auth-submit-btn">Set PIN &amp; Login</button>
+                        </div>
+
+                        <div class="staff-qr-links">
+                            <button type="button" id="staff-qr-setup-cancel-btn" class="staff-qr-link-btn">Rescan QR</button>
+                            <button type="button" id="staff-qr-setup-back-btn" class="staff-qr-link-btn">Back to Login</button>
                         </div>
                     </form>
                 </div>

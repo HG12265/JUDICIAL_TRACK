@@ -1322,3 +1322,36 @@ a {
 .staff-qr-accordion-body {
     padding: 14px;
 }
+
+.staff-qr-subhead {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--color-primary-navy);
+    margin: 0 0 12px;
+}
+
+.staff-qr-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 14px;
+    margin-top: 10px;
+}
+
+.staff-qr-link-btn {
+    appearance: none;
+    border: none;
+    background: none;
+    padding: 0;
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--color-deep-blue);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.staff-qr-link-btn:hover {
+    color: var(--color-primary-navy);
+}

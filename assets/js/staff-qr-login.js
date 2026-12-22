@@ -28,10 +28,23 @@
     var usbInput = document.getElementById('staff-qr-usb-input');
     var usbSubmitBtn = document.getElementById('staff-qr-usb-submit');
     var pinSection = document.getElementById('staff-qr-pin-section');
+    var setupSection = document.getElementById('staff-qr-setup-section');
+    var setupHeading = document.getElementById('staff-qr-setup-heading');
+    var setupMethod = document.getElementById('staff-qr-setup-method');
+    var setupSubmitBtn = document.getElementById('staff-qr-setup-submit');
+    var setupChallengeInput = document.getElementById('staff-qr-setup-challenge-token');
+    var setupPasswordInput = document.getElementById('staff-setup-password');
+    var setupNewPinInput = document.getElementById('staff-setup-new-pin');
+    var setupConfirmPinInput = document.getElementById('staff-setup-confirm-pin');
+    var forgotBtn = document.getElementById('staff-qr-forgot-btn');
+    var backLoginBtn = document.getElementById('staff-qr-back-login-btn');
+    var setupCancelBtn = document.getElementById('staff-qr-setup-cancel-btn');
+    var setupBackBtn = document.getElementById('staff-qr-setup-back-btn');
     var challengeInput = document.getElementById('staff-qr-challenge-token');
     var pinInput = document.getElementById('staff-secret-pin');
     var cancelBtn = document.getElementById('staff-qr-cancel-btn');
     var scanContainer = document.getElementById('staff-qr-scan-container');
+    var lastChallengeToken = '';
 
     var scanEndpoint = panelQrPin.getAttribute('data-scan-url') || '/auth/qr_scan.php';
     var csrfInput = panelQrPin.querySelector('input[name="csrf_token"]');
@@ -179,19 +192,28 @@
             submittingScan = false;
             if (res.ok && res.data && res.data.ok && res.data.challenge_token) {
                 stopCamera();
-                if (challengeInput) {
-                    challengeInput.value = res.data.challenge_token;
-                }
+                lastChallengeToken = res.data.challenge_token;
                 if (scanContainer) {
                     scanContainer.hidden = true;
                 }
-                if (pinSection) {
-                    pinSection.hidden = false;
-                }
-                setStatus('QR code detected. Please enter your secret PIN.', 'ok');
-                if (pinInput) {
-                    pinInput.value = '';
-                    pinInput.focus();
+                var flow = (res.data.flow || 'LOGIN').toUpperCase();
+                if (flow === 'SETUP') {
+                    showSetupForm('staff_qr_setup', 'Set Your Secret PIN', 'Set PIN & Login', res.data.message || 'QR code detected. Please set your 6-digit secret PIN to activate.');
+                } else {
+                    if (setupSection) {
+                        setupSection.hidden = true;
+                    }
+                    if (challengeInput) {
+                        challengeInput.value = lastChallengeToken;
+                    }
+                    if (pinSection) {
+                        pinSection.hidden = false;
+                    }
+                    setStatus(res.data.message || 'QR code detected. Please enter your secret PIN.', 'ok');
+                    if (pinInput) {
+                        pinInput.value = '';
+                        pinInput.focus();
+                    }
                 }
             } else {
                 var errMsg = (res.data && res.data.message) ? res.data.message : 'Unable to sign in. Check your QR code and PIN.';
@@ -329,23 +351,116 @@
         });
     }
 
+    function showSetupForm(methodValue, headingText, submitLabel, statusMsg) {
+        if (pinSection) {
+            pinSection.hidden = true;
+        }
+        if (setupHeading) {
+            setupHeading.textContent = headingText;
+        }
+        if (setupMethod) {
+            setupMethod.value = methodValue;
+        }
+        if (setupSubmitBtn) {
+            setupSubmitBtn.textContent = submitLabel;
+            setupSubmitBtn.disabled = false;
+        }
+        if (setupChallengeInput) {
+            setupChallengeInput.value = lastChallengeToken;
+        }
+        if (setupPasswordInput) {
+            setupPasswordInput.value = '';
+        }
+        if (setupNewPinInput) {
+            setupNewPinInput.value = '';
+        }
+        if (setupConfirmPinInput) {
+            setupConfirmPinInput.value = '';
+        }
+        if (setupSection) {
+            setupSection.hidden = false;
+        }
+        setStatus(statusMsg, 'ok');
+        if (setupPasswordInput) {
+            setupPasswordInput.focus();
+        }
+    }
+
+    function resetToScanView() {
+        lastChallengeToken = '';
+        if (challengeInput) {
+            challengeInput.value = '';
+        }
+        if (setupChallengeInput) {
+            setupChallengeInput.value = '';
+        }
+        if (pinInput) {
+            pinInput.value = '';
+        }
+        if (setupPasswordInput) {
+            setupPasswordInput.value = '';
+        }
+        if (setupNewPinInput) {
+            setupNewPinInput.value = '';
+        }
+        if (setupConfirmPinInput) {
+            setupConfirmPinInput.value = '';
+        }
+        if (pinSection) {
+            pinSection.hidden = true;
+        }
+        if (setupSection) {
+            setupSection.hidden = true;
+        }
+        if (scanContainer) {
+            scanContainer.hidden = false;
+        }
+        setStatus('Scan your Staff QR card to continue.', '');
+    }
+
     if (cancelBtn) {
-        cancelBtn.addEventListener('click', function () {
-            if (challengeInput) {
-                challengeInput.value = '';
-            }
-            if (pinInput) {
-                pinInput.value = '';
-            }
-            if (pinSection) {
-                pinSection.hidden = true;
-            }
-            if (scanContainer) {
-                scanContainer.hidden = false;
-            }
-            setStatus('Scan your Staff QR card to continue.', '');
+        cancelBtn.addEventListener('click', resetToScanView);
+    }
+    if (setupCancelBtn) {
+        setupCancelBtn.addEventListener('click', resetToScanView);
+    }
+    if (backLoginBtn) {
+        backLoginBtn.addEventListener('click', function () {
+            resetToScanView();
+            switchTab('password');
         });
     }
+    if (setupBackBtn) {
+        setupBackBtn.addEventListener('click', function () {
+            resetToScanView();
+            switchTab('password');
+        });
+    }
+    if (forgotBtn) {
+        forgotBtn.addEventListener('click', function () {
+            if (!lastChallengeToken) {
+                resetToScanView();
+                return;
+            }
+            showSetupForm('staff_qr_reset', 'Reset Forgotten Secret PIN', 'Reset PIN & Login', 'Confirm your account password and choose a new 6-digit Secret PIN.');
+        });
+    }
+
+    // Loading state on form submission
+    ['staff-qr-login-form', 'staff-qr-setup-form'].forEach(function (formId) {
+        var f = document.getElementById(formId);
+        if (!f) {
+            return;
+        }
+        f.addEventListener('submit', function () {
+            var btn = f.querySelector('button[type="submit"]');
+            if (btn && !btn.disabled) {
+                btn.disabled = true;
+                var loadingTxt = f.getAttribute('data-loading-text') || 'Submitting...';
+                btn.textContent = loadingTxt;
+            }
+        });
+    });
 
     // Bind browser-local Upload QR Code Image helper when enabled by environment flag
     if (window.JtStaffQrImageDecode && document.getElementById('staff-qr-image-input')) {
@@ -378,12 +493,12 @@
         });
     }
 
-    // Enforce numeric-only typing on PIN input
-    if (pinInput) {
-        pinInput.addEventListener('input', function () {
+    // Enforce numeric-only typing on all PIN inputs
+    document.querySelectorAll('[data-pin-numeric]').forEach(function (el) {
+        el.addEventListener('input', function () {
             this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6);
         });
-    }
+    });
 
     window.addEventListener('beforeunload', function () {
         stopCamera();
