@@ -272,18 +272,19 @@ final class StaffQrPinAuthenticationTestRunner
                     ], $adminCk);
                     $this->assert($loginRes['code'] === 302, 'Super Admin HTTP login redirects cleanly');
 
-                    // b. Open User Details & trigger Generate / Replace QR
+                    // b. Open User Details & trigger Generate / Replace QR (no admin password field required)
                     $detailPage = $http($baseUrl . '/admin/users/index.php?view=' . $staffUserId, null, $adminCk);
                     $this->assert($detailPage['code'] === 200, 'User Details page renders HTTP 200');
+                    $this->assert(!str_contains($detailPage['body'], 'Confirm Admin Password'), 'Confirm Admin Password field removed from Staff QR management UI');
+                    $this->assert(!str_contains($detailPage['body'], 'name="admin_password"'), 'No admin_password input inside Staff QR management forms');
                     preg_match('/name="csrf_token"[^>]*value="([^"]+)"/', $detailPage['body'], $m2);
                     $genAction = str_contains($detailPage['body'], 'value="qr_replace"') ? 'qr_replace' : 'qr_generate';
                     $genRes = $http($baseUrl . '/admin/users/index.php?view=' . $staffUserId, [
-                        'csrf_token'     => $m2[1] ?? '',
-                        'action'         => $genAction,
-                        'user_id'        => (string) $staffUserId,
-                        'admin_password' => $staffPassword,
+                        'csrf_token' => $m2[1] ?? '',
+                        'action'     => $genAction,
+                        'user_id'    => (string) $staffUserId,
                     ], $adminCk);
-                    $this->assert($genRes['code'] === 302, 'Generate/Replace Staff QR redirects cleanly');
+                    $this->assert($genRes['code'] === 302, 'Generate/Replace Staff QR redirects cleanly without admin password');
 
                     // c. Open actual print endpoint /admin/users/print_qr.php
                     $printRes = $http($baseUrl . '/admin/users/print_qr.php?user_id=' . $staffUserId, null, $adminCk);

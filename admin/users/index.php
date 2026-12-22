@@ -42,15 +42,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             jt_redirect('/admin/users/index.php');
         } elseif (in_array($action, ['qr_generate', 'qr_replace', 'qr_revoke', 'qr_disable', 'qr_enable', 'qr_reset_pin', 'qr_unlock'], true)) {
             $userId = Validator::validatePositiveInt($_POST['user_id'] ?? null, 'User ID');
-            $adminPassword = (string) ($_POST['admin_password'] ?? '');
-            $reauthOk = StaffQrCredentialService::hasRecentReauth();
-            if (!$reauthOk && $adminPassword !== '') {
-                $reauthOk = StaffQrCredentialService::confirmCurrentPasswordForReauth($pdo, (int) $authUser['user_id'], $adminPassword);
-            }
-            if (!$reauthOk) {
-                throw new RuntimeException('Please confirm your Super Admin password to perform Staff QR credential changes.');
-            }
-
             $reason = Validator::cleanString($_POST['qr_reason'] ?? '', 200);
             if ($action === 'qr_generate' || $action === 'qr_replace') {
                 $res = StaffQrCredentialService::generateOrReplaceCredential(
@@ -237,7 +228,6 @@ AdminLayout::begin('User Account Management', 'users', $authUser, [
             $qrEligibility = StaffQrCredentialService::checkUserEligibility($pdo, (int) $viewUser['user_id']);
             $qrCred = StaffQrCredentialService::getCredentialForUser($pdo, (int) $viewUser['user_id']);
             $hasValidPrint = StaffQrCredentialService::getValidPrintSession((int) $authUser['user_id'], (int) $viewUser['user_id']) !== null;
-            $needsReauthPrompt = !StaffQrCredentialService::hasRecentReauth();
             ?>
             <?php if (!$qrEligibility['eligible']): ?>
                 <div class="alert alert-warning" style="margin-bottom: 16px;">
@@ -286,23 +276,17 @@ AdminLayout::begin('User Account Management', 'users', $authUser, [
                     <?php endif; ?>
 
                     <?php if ($qrCred === null || $qrCred['credential_status'] === 'REVOKED'): ?>
-                        <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline-flex; gap:6px; align-items:center;">
+                        <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline;">
                             <?= SessionManager::csrfField() ?>
                             <input type="hidden" name="action" value="qr_generate">
                             <input type="hidden" name="user_id" value="<?= e($viewUser['user_id']) ?>">
-                            <?php if ($needsReauthPrompt): ?>
-                                <input class="form-input" type="password" name="admin_password" placeholder="Confirm Admin Password" required style="width:190px; padding:6px 8px;">
-                            <?php endif; ?>
                             <button type="submit" class="btn btn-primary btn-sm">Generate &amp; Enable Staff QR</button>
                         </form>
                     <?php else: ?>
-                        <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline-flex; gap:6px; align-items:center;">
+                        <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline;" data-confirm="Replace and reissue this staff member's QR card? The existing QR code will be revoked immediately and the staff member will need to set a new Secret PIN.">
                             <?= SessionManager::csrfField() ?>
                             <input type="hidden" name="action" value="qr_replace">
                             <input type="hidden" name="user_id" value="<?= e($viewUser['user_id']) ?>">
-                            <?php if ($needsReauthPrompt): ?>
-                                <input class="form-input" type="password" name="admin_password" placeholder="Confirm Admin Password" required style="width:190px; padding:6px 8px;">
-                            <?php endif; ?>
                             <button type="submit" class="btn btn-primary btn-sm">Replace / Reissue QR</button>
                         </form>
 
@@ -322,7 +306,7 @@ AdminLayout::begin('User Account Management', 'users', $authUser, [
                             </form>
                         <?php endif; ?>
 
-                        <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline;">
+                        <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline;" data-confirm="Reset PIN enrolment for this staff member? Their current Secret PIN will be cleared and they must sign in with password to set a new PIN.">
                             <?= SessionManager::csrfField() ?>
                             <input type="hidden" name="action" value="qr_reset_pin">
                             <input type="hidden" name="user_id" value="<?= e($viewUser['user_id']) ?>">
@@ -338,7 +322,7 @@ AdminLayout::begin('User Account Management', 'users', $authUser, [
                             </form>
                         <?php endif; ?>
 
-                        <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline;">
+                        <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline;" data-confirm="Revoke this staff member's QR credential? Any active QR login sessions will be terminated immediately.">
                             <?= SessionManager::csrfField() ?>
                             <input type="hidden" name="action" value="qr_revoke">
                             <input type="hidden" name="user_id" value="<?= e($viewUser['user_id']) ?>">
