@@ -1034,3 +1034,215 @@ a {
     gap: 10px;
     align-items: center;
 }
+
+/* ==========================================================================
+   Staff QR Code Scan + Secret PIN Login Styles
+   ========================================================================== */
+
+.auth-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding: 4px;
+    background-color: #F1F5F9;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    margin-bottom: 18px;
+}
+
+.auth-tab {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--color-secondary-slate);
+    font-family: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 9px 10px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.auth-tab:hover {
+    color: var(--color-primary-navy);
+}
+
+.auth-tab.is-active {
+    background-color: var(--color-white);
+    color: var(--color-primary-navy);
+    border-color: var(--color-border);
+    box-shadow: var(--shadow-subtle);
+}
+
+.staff-qr-status {
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--color-border);
+    background-color: #F8FAFC;
+    color: var(--color-secondary-slate);
+    font-size: 0.85rem;
+    font-weight: 500;
+    margin-bottom: 12px;
+}
+
+.staff-qr-status.is-ok {
+    background-color: var(--color-success-bg);
+    border-color: var(--color-success-border);
+    color: var(--color-success-text);
+}
+
+.staff-qr-status.is-warn {
+    background-color: var(--color-warning-bg);
+    border-color: var(--color-warning-border);
+    color: var(--color-warning-text);
+}
+
+.staff-qr-status.is-err {
+    background-color: var(--color-error-bg);
+    border-color: var(--color-error-border);
+    color: var(--color-error-text);
+}
+
+.staff-qr-video-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    background-color: var(--color-primary-navy);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    margin-bottom: 10px;
+    border: 1px solid var(--color-border);
+}
+
+.staff-qr-video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.staff-qr-canvas {
+    display: none;
+}
+
+.staff-qr-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.staff-qr-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 12px 0;
+    color: var(--color-text-secondary);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.staff-qr-divider::before,
+.staff-qr-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background-color: var(--color-border);
+}
+
+.staff-pin-input {
+    letter-spacing: 0.35em;
+    font-size: 1.25rem;
+    font-weight: 700;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.staff-qr-pin-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.staff-qr-pin-actions .btn-primary {
+    flex: 1;
+}
+
+.qr-print-sheet {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #F8FAFC;
+    padding: 24px;
+}
+
+.qr-id-card {
+    width: 340px;
+    background: #FFFFFF;
+    border: 2px solid #0B1F3A;
+    border-radius: 10px;
+    padding: 20px;
+    text-align: center;
+}
+
+.qr-id-card-header {
+    border-bottom: 2px solid #B89B5E;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+}
+
+.qr-id-card-brand {
+    font-size: 1.1rem;
+    font-weight: 800;
+    color: #0B1F3A;
+    letter-spacing: 0.06em;
+}
+
+.qr-id-card-sub {
+    font-size: 0.78rem;
+    color: #64748B;
+}
+
+.qr-id-card-svg svg {
+    width: 210px;
+    height: 210px;
+    display: block;
+    margin: 0 auto 12px;
+}
+
+.qr-id-card-name {
+    font-size: 1rem;
+    font-weight: 700;
+    color: #0F172A;
+}
+
+.qr-id-card-code {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #334155;
+    margin-top: 2px;
+}
+
+.qr-id-card-note {
+    font-size: 0.72rem;
+    color: #64748B;
+    margin-top: 12px;
+    padding-top: 8px;
+    border-top: 1px solid #E2E8F0;
+}
+
+@media print {
+    .qr-print-sheet {
+        background: #FFFFFF;
+        padding: 0;
+        min-height: auto;
+    }
+    .qr-print-actions {
+        display: none !important;
+    }
+}

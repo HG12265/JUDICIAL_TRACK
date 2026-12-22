@@ -5,6 +5,8 @@ require_once __DIR__ . '/includes/bootstrap.php';
 require_once __DIR__ . '/includes/auth/SessionManager.php';
 require_once __DIR__ . '/includes/validation/Validator.php';
 require_once __DIR__ . '/includes/services/AuditService.php';
+require_once __DIR__ . '/includes/services/StaffQrCredentialService.php';
+require_once __DIR__ . '/includes/services/StaffQrAuthService.php';
 require_once __DIR__ . '/includes/auth/AuthService.php';
 
 jt_send_security_headers();
@@ -23,6 +25,7 @@ if ($existingUser !== null) {
 
 $errorMessage = '';
 $usernameValue = '';
+$activeTab = 'password';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $submittedCsrf = isset($_POST['csrf_token']) && is_string($_POST['csrf_token']) ? $_POST['csrf_token'] : null;
@@ -30,25 +33,50 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         http_response_code(403);
         $errorMessage = 'Invalid security token. Please refresh the page and try again.';
     } else {
-        $usernameValue = trim((string) ($_POST['username'] ?? ''));
-        $password = (string) ($_POST['password'] ?? '');
+        $loginMethod = (string) ($_POST['login_method'] ?? 'password');
 
-        $result = AuthService::authenticate(
-            $pdo,
-            $usernameValue,
-            $password,
-            jt_client_ip(),
-            jt_user_agent()
-        );
+        if ($loginMethod === 'staff_qr_pin') {
+            $activeTab = 'qr';
+            $challengeToken = (string) ($_POST['challenge_token'] ?? '');
+            $secretPin = (string) ($_POST['secret_pin'] ?? '');
 
-        if ($result['ok']) {
-            if ($result['must_change_password']) {
-                jt_redirect('/change-password.php');
+            $result = StaffQrAuthService::verifyChallengeAndLogin(
+                $pdo,
+                $challengeToken,
+                $secretPin,
+                jt_client_ip(),
+                jt_user_agent()
+            );
+
+            if ($result['ok']) {
+                if ($result['must_change_password']) {
+                    jt_redirect('/change-password.php');
+                }
+                jt_redirect((string) ($result['redirect_url'] ?? '/workspace.php'));
             }
-            jt_redirect((string) ($result['redirect_url'] ?? '/workspace.php'));
-        }
 
-        $errorMessage = $result['message'];
+            $errorMessage = $result['message'];
+        } else {
+            $usernameValue = trim((string) ($_POST['username'] ?? ''));
+            $password = (string) ($_POST['password'] ?? '');
+
+            $result = AuthService::authenticate(
+                $pdo,
+                $usernameValue,
+                $password,
+                jt_client_ip(),
+                jt_user_agent()
+            );
+
+            if ($result['ok']) {
+                if ($result['must_change_password']) {
+                    jt_redirect('/change-password.php');
+                }
+                jt_redirect((string) ($result['redirect_url'] ?? '/workspace.php'));
+            }
+
+            $errorMessage = $result['message'];
+        }
     }
 }
 
@@ -99,56 +127,164 @@ $flashes = SessionManager::consumeFlashes();
                 </div>
             <?php endif; ?>
 
-            <form class="auth-form" method="post" action="login.php" novalidate>
-                <?= SessionManager::csrfField() ?>
+            <div class="auth-tabs" role="tablist" aria-label="Sign in method">
+                <button
+                    type="button"
+                    id="tab-password-login"
+                    class="auth-tab <?= $activeTab === 'password' ? 'is-active' : '' ?>"
+                    role="tab"
+                    aria-selected="<?= $activeTab === 'password' ? 'true' : 'false' ?>"
+                    aria-controls="panel-password-login"
+                >
+                    Username &amp; Password
+                </button>
+                <button
+                    type="button"
+                    id="tab-qr-pin-login"
+                    class="auth-tab <?= $activeTab === 'qr' ? 'is-active' : '' ?>"
+                    role="tab"
+                    aria-selected="<?= $activeTab === 'qr' ? 'true' : 'false' ?>"
+                    aria-controls="panel-qr-pin-login"
+                >
+                    QR Code &amp; PIN
+                </button>
+            </div>
 
-                <div class="form-field">
-                    <label class="form-label" for="username">
-                        Username <span class="form-required" aria-hidden="true">*</span>
-                    </label>
-                    <input
-                        class="form-input"
-                        type="text"
-                        id="username"
-                        name="username"
-                        value="<?= e($usernameValue) ?>"
-                        autocomplete="username"
-                        maxlength="80"
-                        required
-                        autofocus
-                    >
-                </div>
+            <div id="panel-password-login" role="tabpanel" aria-labelledby="tab-password-login"<?= $activeTab === 'qr' ? ' hidden' : '' ?>>
+                <form class="auth-form" method="post" action="login.php" novalidate>
+                    <?= SessionManager::csrfField() ?>
+                    <input type="hidden" name="login_method" value="password">
 
-                <div class="form-field">
-                    <label class="form-label" for="password">
-                        Password <span class="form-required" aria-hidden="true">*</span>
-                    </label>
-                    <div class="password-input-wrap">
+                    <div class="form-field">
+                        <label class="form-label" for="username">
+                            Username <span class="form-required" aria-hidden="true">*</span>
+                        </label>
                         <input
                             class="form-input"
-                            type="password"
-                            id="password"
-                            name="password"
-                            autocomplete="current-password"
-                            maxlength="128"
+                            type="text"
+                            id="username"
+                            name="username"
+                            value="<?= e($usernameValue) ?>"
+                            autocomplete="username"
+                            maxlength="80"
                             required
+                            autofocus
                         >
-                        <button
-                            type="button"
-                            class="password-toggle-btn"
-                            data-password-toggle="password"
-                            aria-pressed="false"
-                            aria-label="Show password"
-                        >
-                            Show
-                        </button>
                     </div>
+
+                    <div class="form-field">
+                        <label class="form-label" for="password">
+                            Password <span class="form-required" aria-hidden="true">*</span>
+                        </label>
+                        <div class="password-input-wrap">
+                            <input
+                                class="form-input"
+                                type="password"
+                                id="password"
+                                name="password"
+                                autocomplete="current-password"
+                                maxlength="128"
+                                required
+                            >
+                            <button
+                                type="button"
+                                class="password-toggle-btn"
+                                data-password-toggle="password"
+                                aria-pressed="false"
+                                aria-label="Show password"
+                            >
+                                Show
+                            </button>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary auth-submit-btn">
+                        Sign In
+                    </button>
+                </form>
+            </div>
+
+            <div
+                id="panel-qr-pin-login"
+                role="tabpanel"
+                aria-labelledby="tab-qr-pin-login"
+                data-scan-url="/auth/qr_scan.php"
+                data-initial-tab="<?= e($activeTab) ?>"
+                <?= $activeTab === 'qr' ? '' : ' hidden' ?>
+            >
+                <div id="staff-qr-status" class="staff-qr-status" role="status" aria-live="polite">
+                    Scan your official Staff QR card, then enter your 6-digit secret PIN.
                 </div>
 
-                <button type="submit" class="btn btn-primary auth-submit-btn">
-                    Sign In
-                </button>
-            </form>
+                <div id="staff-qr-scan-container">
+                    <div class="staff-qr-video-wrap">
+                        <video id="staff-qr-video" class="staff-qr-video" muted playsinline></video>
+                        <canvas id="staff-qr-canvas" class="staff-qr-canvas"></canvas>
+                    </div>
+
+                    <div class="staff-qr-controls">
+                        <button type="button" id="staff-qr-start-btn" class="btn btn-primary btn-sm">Start Camera</button>
+                        <button type="button" id="staff-qr-stop-btn" class="btn btn-secondary btn-sm" disabled>Stop</button>
+                        <button type="button" id="staff-qr-switch-btn" class="btn btn-secondary btn-sm" disabled>Switch Camera</button>
+                    </div>
+
+                    <div class="form-field">
+                        <label class="form-label" for="staff-qr-camera-select">Camera Device</label>
+                        <select id="staff-qr-camera-select" class="form-input" disabled>
+                            <option value="">Start camera to detect devices</option>
+                        </select>
+                    </div>
+
+                    <div class="staff-qr-divider">Or USB QR Scanner</div>
+
+                    <form id="staff-qr-usb-form" autocomplete="off">
+                        <?= SessionManager::csrfField() ?>
+                        <div class="form-field">
+                            <label class="form-label" for="staff-qr-usb-input">Scan with USB Scanner</label>
+                            <input
+                                type="password"
+                                id="staff-qr-usb-input"
+                                class="form-input"
+                                placeholder="Focus here and scan Staff QR card"
+                                autocomplete="off"
+                                maxlength="128"
+                            >
+                        </div>
+                        <button type="button" id="staff-qr-usb-submit" class="btn btn-secondary btn-sm">Continue with Scanned QR</button>
+                    </form>
+                </div>
+
+                <div id="staff-qr-pin-section" hidden>
+                    <form class="auth-form" method="post" action="login.php" autocomplete="off" novalidate>
+                        <?= SessionManager::csrfField() ?>
+                        <input type="hidden" name="login_method" value="staff_qr_pin">
+                        <input type="hidden" name="challenge_token" id="staff-qr-challenge-token" value="">
+
+                        <div class="form-field">
+                            <label class="form-label" for="staff-secret-pin">
+                                6-Digit Secret PIN <span class="form-required" aria-hidden="true">*</span>
+                            </label>
+                            <input
+                                class="form-input staff-pin-input"
+                                type="password"
+                                id="staff-secret-pin"
+                                name="secret_pin"
+                                inputmode="numeric"
+                                pattern="[0-9]{6}"
+                                maxlength="6"
+                                autocomplete="off"
+                                placeholder="&bull;&bull;&bull;&bull;&bull;&bull;"
+                                required
+                            >
+                        </div>
+
+                        <div class="staff-qr-pin-actions">
+                            <button type="submit" class="btn btn-primary auth-submit-btn">Verify PIN &amp; Sign In</button>
+                            <button type="button" id="staff-qr-cancel-btn" class="btn btn-secondary">Cancel</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
 
             <p class="auth-footer-note">
                 Access scope and permissions are determined server-side from your assigned court, section, or physical work table.
@@ -165,5 +301,7 @@ $flashes = SessionManager::consumeFlashes();
     </footer>
 
     <script src="assets/js/auth.js" defer></script>
+    <script src="assets/vendor/qr-decoder/jsQR.js" defer></script>
+    <script src="assets/js/staff-qr-login.js" defer></script>
 </body>
 </html>

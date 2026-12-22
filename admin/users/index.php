@@ -9,6 +9,7 @@ require_once dirname(__DIR__, 2) . '/includes/auth/AuthService.php';
 require_once dirname(__DIR__, 2) . '/includes/middleware/AccessControl.php';
 require_once dirname(__DIR__, 2) . '/includes/services/OrganisationService.php';
 require_once dirname(__DIR__, 2) . '/includes/services/UserAdminService.php';
+require_once dirname(__DIR__, 2) . '/includes/services/StaffQrCredentialService.php';
 require_once dirname(__DIR__, 2) . '/includes/layout/AdminLayout.php';
 
 jt_send_security_headers();
@@ -39,6 +40,76 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             UserAdminService::resetUserPassword($pdo, $userId, $newPwd, $confirmPwd, $requireChange, (int) $authUser['user_id'], jt_client_ip());
             SessionManager::setFlash('success', 'User password reset securely. Account must update password on next login if enforced.');
             jt_redirect('/admin/users/index.php');
+        } elseif (in_array($action, ['qr_generate', 'qr_replace', 'qr_revoke', 'qr_disable', 'qr_enable', 'qr_reset_pin', 'qr_unlock'], true)) {
+            $userId = Validator::validatePositiveInt($_POST['user_id'] ?? null, 'User ID');
+            $adminPassword = (string) ($_POST['admin_password'] ?? '');
+            $reauthOk = StaffQrCredentialService::hasRecentReauth();
+            if (!$reauthOk && $adminPassword !== '') {
+                $reauthOk = StaffQrCredentialService::confirmCurrentPasswordForReauth($pdo, (int) $authUser['user_id'], $adminPassword);
+            }
+            if (!$reauthOk) {
+                throw new RuntimeException('Please confirm your Super Admin password to perform Staff QR credential changes.');
+            }
+
+            $reason = Validator::cleanString($_POST['qr_reason'] ?? '', 200);
+            if ($action === 'qr_generate' || $action === 'qr_replace') {
+                $res = StaffQrCredentialService::generateOrReplaceCredential(
+                    $pdo,
+                    (int) $authUser['user_id'],
+                    $userId,
+                    $reason !== '' ? $reason : ($action === 'qr_replace' ? 'Administrative reissue' : 'Initial issuance'),
+                    jt_client_ip()
+                );
+                if (!$res['ok']) {
+                    throw new RuntimeException($res['message']);
+                }
+                StaffQrCredentialService::stashPrintSession(
+                    (int) $authUser['user_id'],
+                    $userId,
+                    (int) $res['credential_id'],
+                    (string) $res['raw_token'],
+                    (string) $res['target_name'],
+                    (string) $res['employee_code']
+                );
+                SessionManager::setFlash('success', $res['message']);
+                jt_redirect('/admin/users/index.php?view=' . $userId);
+            } elseif ($action === 'qr_revoke') {
+                $res = StaffQrCredentialService::revokeCredential($pdo, (int) $authUser['user_id'], $userId, $reason !== '' ? $reason : 'Administrative revocation', jt_client_ip());
+                StaffQrCredentialService::clearPrintSession();
+                if (!$res['ok']) {
+                    throw new RuntimeException($res['message']);
+                }
+                SessionManager::setFlash('success', $res['message']);
+                jt_redirect('/admin/users/index.php?view=' . $userId);
+            } elseif ($action === 'qr_disable') {
+                $res = StaffQrCredentialService::setEnabled($pdo, (int) $authUser['user_id'], $userId, false, jt_client_ip());
+                if (!$res['ok']) {
+                    throw new RuntimeException($res['message']);
+                }
+                SessionManager::setFlash('success', $res['message']);
+                jt_redirect('/admin/users/index.php?view=' . $userId);
+            } elseif ($action === 'qr_enable') {
+                $res = StaffQrCredentialService::setEnabled($pdo, (int) $authUser['user_id'], $userId, true, jt_client_ip());
+                if (!$res['ok']) {
+                    throw new RuntimeException($res['message']);
+                }
+                SessionManager::setFlash('success', $res['message']);
+                jt_redirect('/admin/users/index.php?view=' . $userId);
+            } elseif ($action === 'qr_reset_pin') {
+                $res = StaffQrCredentialService::resetPinEnrolment($pdo, (int) $authUser['user_id'], $userId, jt_client_ip());
+                if (!$res['ok']) {
+                    throw new RuntimeException($res['message']);
+                }
+                SessionManager::setFlash('success', $res['message']);
+                jt_redirect('/admin/users/index.php?view=' . $userId);
+            } elseif ($action === 'qr_unlock') {
+                $res = StaffQrCredentialService::unlockCredential($pdo, (int) $authUser['user_id'], $userId, jt_client_ip());
+                if (!$res['ok']) {
+                    throw new RuntimeException($res['message']);
+                }
+                SessionManager::setFlash('success', $res['message']);
+                jt_redirect('/admin/users/index.php?view=' . $userId);
+            }
         }
     } catch (Throwable $e) {
         $error = $e instanceof InvalidArgumentException || $e instanceof RuntimeException
@@ -158,6 +229,122 @@ AdminLayout::begin('User Account Management', 'users', $authUser, [
                 <div class="alert alert-error" role="alert">
                     <strong>Conflict Detected:</strong> This user holds <?= e(count($activeViewAssignments)) ?> active assignments.
                     <a href="/admin/roles/reconcile.php?user_id=<?= e($viewUser['user_id']) ?>"><strong>Resolve conflict explicitly &rarr;</strong></a>
+                </div>
+            <?php endif; ?>
+
+            <h3 class="panel-title" style="margin-bottom: 10px;">Staff QR Code &amp; Secret PIN Authentication</h3>
+            <?php
+            $qrEligibility = StaffQrCredentialService::checkUserEligibility($pdo, (int) $viewUser['user_id']);
+            $qrCred = StaffQrCredentialService::getCredentialForUser($pdo, (int) $viewUser['user_id']);
+            $hasValidPrint = StaffQrCredentialService::getValidPrintSession((int) $authUser['user_id'], (int) $viewUser['user_id']) !== null;
+            $needsReauthPrompt = !StaffQrCredentialService::hasRecentReauth();
+            ?>
+            <?php if (!$qrEligibility['eligible']): ?>
+                <div class="alert alert-warning" style="margin-bottom: 16px;">
+                    <strong>Not Eligible for Staff QR Login:</strong> <?= e($qrEligibility['reason']) ?>
+                </div>
+            <?php else: ?>
+                <div class="meta-list" style="margin-bottom: 12px;">
+                    <div class="meta-item">
+                        <span class="meta-item-label">QR Credential Status</span>
+                        <span class="meta-item-value">
+                            <?php if ($qrCred === null): ?>
+                                <span class="badge badge-inactive">Not Issued</span>
+                            <?php else: ?>
+                                <span class="badge <?= $qrCred['credential_status'] === 'ACTIVE' ? 'badge-active' : ($qrCred['credential_status'] === 'REVOKED' ? 'badge-inactive' : 'badge-warning') ?>">
+                                    <?= e($qrCred['credential_status']) ?>
+                                </span>
+                            <?php endif; ?>
+                        </span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-item-label">Issued At</span>
+                        <span class="meta-item-value mono"><?= e($qrCred ? substr((string) $qrCred['issued_at'], 0, 19) : '—') ?></span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-item-label">PIN Set</span>
+                        <span class="meta-item-value"><?= ($qrCred && (bool) $qrCred['has_pin']) ? 'Yes' : 'Pending Setup' ?></span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-item-label">Last QR Sign-In</span>
+                        <span class="meta-item-value mono"><?= e(($qrCred && !empty($qrCred['last_used_at'])) ? substr((string) $qrCred['last_used_at'], 0, 19) : 'Never') ?></span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-item-label">Failed PIN Attempts / Lock</span>
+                        <span class="meta-item-value">
+                            <?= e($qrCred ? (string) $qrCred['failed_pin_attempts'] : '0') ?>
+                            <?php if ($qrCred && !empty($qrCred['locked_until']) && strtotime((string) $qrCred['locked_until']) > time()): ?>
+                                &middot; <span class="badge badge-warning">Locked until <?= e(substr((string) $qrCred['locked_until'], 0, 19)) ?></span>
+                            <?php endif; ?>
+                        </span>
+                    </div>
+                </div>
+
+                <div class="table-actions" style="flex-wrap: wrap; gap: 8px; margin-bottom: 18px;">
+                    <?php if ($hasValidPrint): ?>
+                        <a class="btn btn-gold btn-sm" href="/admin/users/print_qr.php?user_id=<?= e($viewUser['user_id']) ?>" target="_blank" rel="noopener">Print Newly Issued QR Card</a>
+                    <?php endif; ?>
+
+                    <?php if ($qrCred === null || $qrCred['credential_status'] === 'REVOKED'): ?>
+                        <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline-flex; gap:6px; align-items:center;">
+                            <?= SessionManager::csrfField() ?>
+                            <input type="hidden" name="action" value="qr_generate">
+                            <input type="hidden" name="user_id" value="<?= e($viewUser['user_id']) ?>">
+                            <?php if ($needsReauthPrompt): ?>
+                                <input class="form-input" type="password" name="admin_password" placeholder="Confirm Admin Password" required style="width:190px; padding:6px 8px;">
+                            <?php endif; ?>
+                            <button type="submit" class="btn btn-primary btn-sm">Generate &amp; Enable Staff QR</button>
+                        </form>
+                    <?php else: ?>
+                        <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline-flex; gap:6px; align-items:center;">
+                            <?= SessionManager::csrfField() ?>
+                            <input type="hidden" name="action" value="qr_replace">
+                            <input type="hidden" name="user_id" value="<?= e($viewUser['user_id']) ?>">
+                            <?php if ($needsReauthPrompt): ?>
+                                <input class="form-input" type="password" name="admin_password" placeholder="Confirm Admin Password" required style="width:190px; padding:6px 8px;">
+                            <?php endif; ?>
+                            <button type="submit" class="btn btn-primary btn-sm">Replace / Reissue QR</button>
+                        </form>
+
+                        <?php if ($qrCred['credential_status'] === 'DISABLED'): ?>
+                            <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline;">
+                                <?= SessionManager::csrfField() ?>
+                                <input type="hidden" name="action" value="qr_enable">
+                                <input type="hidden" name="user_id" value="<?= e($viewUser['user_id']) ?>">
+                                <button type="submit" class="btn btn-secondary btn-sm">Re-enable QR</button>
+                            </form>
+                        <?php else: ?>
+                            <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline;">
+                                <?= SessionManager::csrfField() ?>
+                                <input type="hidden" name="action" value="qr_disable">
+                                <input type="hidden" name="user_id" value="<?= e($viewUser['user_id']) ?>">
+                                <button type="submit" class="btn btn-secondary btn-sm">Temporarily Disable</button>
+                            </form>
+                        <?php endif; ?>
+
+                        <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline;">
+                            <?= SessionManager::csrfField() ?>
+                            <input type="hidden" name="action" value="qr_reset_pin">
+                            <input type="hidden" name="user_id" value="<?= e($viewUser['user_id']) ?>">
+                            <button type="submit" class="btn btn-secondary btn-sm">Reset PIN Enrolment</button>
+                        </form>
+
+                        <?php if ((int) $qrCred['failed_pin_attempts'] > 0 || !empty($qrCred['locked_until'])): ?>
+                            <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline;">
+                                <?= SessionManager::csrfField() ?>
+                                <input type="hidden" name="action" value="qr_unlock">
+                                <input type="hidden" name="user_id" value="<?= e($viewUser['user_id']) ?>">
+                                <button type="submit" class="btn btn-secondary btn-sm">Unlock QR Login</button>
+                            </form>
+                        <?php endif; ?>
+
+                        <form method="post" action="/admin/users/index.php?view=<?= e($viewUser['user_id']) ?>" style="display:inline;">
+                            <?= SessionManager::csrfField() ?>
+                            <input type="hidden" name="action" value="qr_revoke">
+                            <input type="hidden" name="user_id" value="<?= e($viewUser['user_id']) ?>">
+                            <button type="submit" class="btn btn-danger-outline btn-sm">Revoke QR</button>
+                        </form>
+                    <?php endif; ?>
                 </div>
             <?php endif; ?>
 

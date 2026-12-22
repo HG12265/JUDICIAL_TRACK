@@ -124,6 +124,7 @@ $flashes = SessionManager::consumeFlashes();
                 <div class="table-actions">
                     <button type="submit" class="btn btn-primary">Update Password</button>
                     <?php if (!$user['must_change_password']): ?>
+                        <a class="btn btn-gold" href="/account/qr-pin.php">Staff QR &amp; Secret PIN</a>
                         <a class="btn btn-secondary" href="<?= e($returnHref) ?>">Cancel</a>
                     <?php endif; ?>
                 </div>

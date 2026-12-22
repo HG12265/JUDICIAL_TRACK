@@ -205,3 +205,15 @@ Permanent inter-court case transfer log (`from_court_id <> to_court_id`, sending
 | `destruction_approvals` | Approval workflow tracking competent authority name, order reference, and decision status. |
 | `destruction_records` | Execution certificate records guarded by composite FK `(approval_id, approval_status_guard) -> destruction_approvals(approval_id, approval_status)` requiring `APPROVED` status. |
 | `audit_logs` | Immutable JSONB before/after audit log protected against both `UPDATE` and `DELETE` by trigger `trg_audit_logs_immutable`, with partial index `idx_audit_logs_actor_time` on `(actor_user_id, occurred_at DESC)`. |
+
+
+## Migration 028 — Staff QR Code Scan + Secret PIN Authentication
+
+### `staff_qr_credentials`
+Stores one-way SHA-256 digests (`credential_digest`) of opaque `JT-STAFF-<64 hex>` personal login QR credentials and `password_hash()` digests (`pin_hash`) of 6-digit Secret PINs. Protected by a partial unique index allowing at most one non-revoked credential per user and a `BEFORE DELETE` trigger enforcing immutable audit retention.
+
+### `staff_qr_auth_challenges`
+Single-use, short-lived, session-bound challenges generated when a Staff QR card is scanned before Secret PIN verification. Tracks `status` (`PENDING`, `CONSUMED`, `EXPIRED`, `REVOKED`), `session_hash`, and `expires_at`.
+
+### `login_history.auth_method`
+Extended with `auth_method VARCHAR(20) NOT NULL DEFAULT 'PASSWORD' CHECK (auth_method IN ('PASSWORD', 'STAFF_QR_PIN'))` to distinguish Username/Password sign-ins from Staff QR + Secret PIN sign-ins.

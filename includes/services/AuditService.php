@@ -21,6 +21,18 @@ final class AuditService
         'csrf_token',
         'session_id',
         'jt_csrf_token',
+        'pin',
+        'new_pin',
+        'current_pin',
+        'confirm_pin',
+        'pin_hash',
+        'secret_pin',
+        'qr_token',
+        'raw_token',
+        'staff_qr_token',
+        'credential_digest',
+        'challenge_token',
+        'pepper',
     ];
 
     /**

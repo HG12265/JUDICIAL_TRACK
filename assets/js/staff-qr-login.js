@@ -1,0 +1,365 @@
+/**
+ * JUDICIAL TRACK — Staff QR Code Scan + Secret PIN Login UI Controller
+ * Uses locally hosted /assets/vendor/qr-decoder/jsQR.js. Zero external calls.
+ * Never auto-starts camera on page load.
+ * Never stores QR tokens, challenge tokens, or PINs in localStorage/sessionStorage.
+ * Strictly CSP script-src 'self' compliant.
+ */
+(function () {
+    'use strict';
+
+    var tabPassword = document.getElementById('tab-password-login');
+    var tabQrPin = document.getElementById('tab-qr-pin-login');
+    var panelPassword = document.getElementById('panel-password-login');
+    var panelQrPin = document.getElementById('panel-qr-pin-login');
+
+    if (!tabPassword || !tabQrPin || !panelPassword || !panelQrPin) {
+        return;
+    }
+
+    var video = document.getElementById('staff-qr-video');
+    var canvas = document.getElementById('staff-qr-canvas');
+    var cameraSelect = document.getElementById('staff-qr-camera-select');
+    var startBtn = document.getElementById('staff-qr-start-btn');
+    var stopBtn = document.getElementById('staff-qr-stop-btn');
+    var switchBtn = document.getElementById('staff-qr-switch-btn');
+    var statusEl = document.getElementById('staff-qr-status');
+    var scannerForm = document.getElementById('staff-qr-usb-form');
+    var usbInput = document.getElementById('staff-qr-usb-input');
+    var usbSubmitBtn = document.getElementById('staff-qr-usb-submit');
+    var pinSection = document.getElementById('staff-qr-pin-section');
+    var challengeInput = document.getElementById('staff-qr-challenge-token');
+    var pinInput = document.getElementById('staff-secret-pin');
+    var cancelBtn = document.getElementById('staff-qr-cancel-btn');
+    var scanContainer = document.getElementById('staff-qr-scan-container');
+
+    var scanEndpoint = panelQrPin.getAttribute('data-scan-url') || '/auth/qr_scan.php';
+    var csrfInput = panelQrPin.querySelector('input[name="csrf_token"]');
+    var csrfToken = csrfInput ? csrfInput.value : '';
+
+    var activeStream = null;
+    var rafId = null;
+    var scanningPaused = false;
+    var submittingScan = false;
+    var lastDetectedAt = 0;
+
+    function setStatus(message, level) {
+        if (!statusEl) {
+            return;
+        }
+        statusEl.textContent = message;
+        statusEl.classList.remove('is-ok', 'is-warn', 'is-err');
+        if (level === 'ok') {
+            statusEl.classList.add('is-ok');
+        } else if (level === 'warn') {
+            statusEl.classList.add('is-warn');
+        } else if (level === 'err') {
+            statusEl.classList.add('is-err');
+        }
+    }
+
+    function stopCamera() {
+        scanningPaused = true;
+        if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+        }
+        if (activeStream) {
+            activeStream.getTracks().forEach(function (track) {
+                track.stop();
+            });
+            activeStream = null;
+        }
+        if (video) {
+            video.srcObject = null;
+        }
+        if (stopBtn) {
+            stopBtn.disabled = true;
+        }
+        if (startBtn) {
+            startBtn.disabled = false;
+        }
+    }
+
+    function switchTab(mode) {
+        if (mode === 'qr') {
+            tabPassword.classList.remove('is-active');
+            tabPassword.setAttribute('aria-selected', 'false');
+            tabQrPin.classList.add('is-active');
+            tabQrPin.setAttribute('aria-selected', 'true');
+            panelPassword.hidden = true;
+            panelQrPin.hidden = false;
+        } else {
+            stopCamera();
+            tabQrPin.classList.remove('is-active');
+            tabQrPin.setAttribute('aria-selected', 'false');
+            tabPassword.classList.add('is-active');
+            tabPassword.setAttribute('aria-selected', 'true');
+            panelQrPin.hidden = true;
+            panelPassword.hidden = false;
+        }
+    }
+
+    tabPassword.addEventListener('click', function () {
+        switchTab('password');
+    });
+
+    tabQrPin.addEventListener('click', function () {
+        switchTab('qr');
+    });
+
+    function populateCameras(preferredDeviceId) {
+        if (!cameraSelect || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+            return Promise.resolve();
+        }
+        return navigator.mediaDevices.enumerateDevices().then(function (devices) {
+            var cams = devices.filter(function (d) {
+                return d.kind === 'videoinput';
+            });
+            while (cameraSelect.firstChild) {
+                cameraSelect.removeChild(cameraSelect.firstChild);
+            }
+            if (cams.length === 0) {
+                var optNone = document.createElement('option');
+                optNone.value = '';
+                optNone.textContent = 'No camera device detected';
+                cameraSelect.appendChild(optNone);
+                cameraSelect.disabled = true;
+                if (switchBtn) {
+                    switchBtn.disabled = true;
+                }
+                return;
+            }
+            cameraSelect.disabled = false;
+            cams.forEach(function (cam, idx) {
+                var opt = document.createElement('option');
+                opt.value = cam.deviceId;
+                opt.textContent = cam.label || ('Camera ' + (idx + 1));
+                if (preferredDeviceId && cam.deviceId === preferredDeviceId) {
+                    opt.selected = true;
+                }
+                cameraSelect.appendChild(opt);
+            });
+            if (switchBtn) {
+                switchBtn.disabled = cams.length < 2;
+            }
+        }).catch(function () {
+            // Silently keep fallback USB scanner available
+        });
+    }
+
+    function sendScannedToken(rawToken) {
+        var cleaned = (rawToken || '').trim();
+        if (!cleaned || submittingScan) {
+            return;
+        }
+        submittingScan = true;
+        setStatus('Verifying QR code...', 'warn');
+
+        if (usbInput) {
+            usbInput.value = '';
+        }
+
+        var formData = new FormData();
+        formData.append('csrf_token', csrfToken);
+        formData.append('qr_token', cleaned);
+
+        fetch(scanEndpoint, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'X-CSRF-Token': csrfToken
+            },
+            body: formData
+        }).then(function (resp) {
+            return resp.json().then(function (data) {
+                return { ok: resp.ok, data: data };
+            });
+        }).then(function (res) {
+            submittingScan = false;
+            if (res.ok && res.data && res.data.ok && res.data.challenge_token) {
+                stopCamera();
+                if (challengeInput) {
+                    challengeInput.value = res.data.challenge_token;
+                }
+                if (scanContainer) {
+                    scanContainer.hidden = true;
+                }
+                if (pinSection) {
+                    pinSection.hidden = false;
+                }
+                setStatus(res.data.message || 'QR scanned. Enter your secret PIN.', 'ok');
+                if (pinInput) {
+                    pinInput.value = '';
+                    pinInput.focus();
+                }
+            } else {
+                var errMsg = (res.data && res.data.message) ? res.data.message : 'Unable to sign in. Check your QR code and PIN.';
+                setStatus(errMsg, 'err');
+                scanningPaused = false;
+                if (activeStream && rafId === null) {
+                    rafId = requestAnimationFrame(scanFrame);
+                }
+            }
+        }).catch(function () {
+            submittingScan = false;
+            setStatus('Unable to verify QR code right now. Please try again.', 'err');
+            scanningPaused = false;
+        });
+    }
+
+    function scanFrame() {
+        if (scanningPaused || !video || !canvas || !activeStream) {
+            return;
+        }
+        if (video.readyState === video.HAVE_ENOUGH_DATA && typeof window.jsQR === 'function') {
+            var w = video.videoWidth;
+            var h = video.videoHeight;
+            if (w > 0 && h > 0) {
+                canvas.width = w;
+                canvas.height = h;
+                var ctx = canvas.getContext('2d', { willReadFrequently: true });
+                ctx.drawImage(video, 0, 0, w, h);
+                var imageData = ctx.getImageData(0, 0, w, h);
+                var code = window.jsQR(imageData.data, w, h, { inversionAttempts: 'dontInvert' });
+                if (code && code.data) {
+                    var now = Date.now();
+                    if (now - lastDetectedAt > 1200) {
+                        lastDetectedAt = now;
+                        scanningPaused = true;
+                        sendScannedToken(code.data);
+                        return;
+                    }
+                }
+            }
+        }
+        rafId = requestAnimationFrame(scanFrame);
+    }
+
+    function startCamera(deviceId) {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            setStatus('Camera API unavailable in this browser. Use a USB QR scanner below.', 'err');
+            return;
+        }
+        stopCamera();
+        var constraints = {
+            audio: false,
+            video: deviceId
+                ? { deviceId: { exact: deviceId } }
+                : { facingMode: 'environment' }
+        };
+        setStatus('Requesting camera permission...', 'warn');
+        navigator.mediaDevices.getUserMedia(constraints).then(function (stream) {
+            activeStream = stream;
+            if (video) {
+                video.srcObject = stream;
+                video.setAttribute('playsinline', 'true');
+                video.play();
+            }
+            scanningPaused = false;
+            if (startBtn) {
+                startBtn.disabled = true;
+            }
+            if (stopBtn) {
+                stopBtn.disabled = false;
+            }
+            setStatus('Point your Staff QR card at the camera.', 'ok');
+            var track = stream.getVideoTracks()[0];
+            var actualId = track && track.getSettings ? track.getSettings().deviceId : '';
+            populateCameras(actualId);
+            rafId = requestAnimationFrame(scanFrame);
+        }).catch(function () {
+            setStatus('Camera access denied or unavailable. Use a USB QR scanner below.', 'err');
+        });
+    }
+
+    if (startBtn) {
+        startBtn.addEventListener('click', function () {
+            var chosenId = cameraSelect && cameraSelect.value ? cameraSelect.value : '';
+            startCamera(chosenId);
+        });
+    }
+
+    if (stopBtn) {
+        stopBtn.addEventListener('click', function () {
+            stopCamera();
+            setStatus('Camera stopped.', 'warn');
+        });
+    }
+
+    if (switchBtn && cameraSelect) {
+        switchBtn.addEventListener('click', function () {
+            if (cameraSelect.options.length < 2) {
+                return;
+            }
+            var nextIdx = (cameraSelect.selectedIndex + 1) % cameraSelect.options.length;
+            cameraSelect.selectedIndex = nextIdx;
+            if (activeStream) {
+                startCamera(cameraSelect.value);
+            }
+        });
+    }
+
+    if (cameraSelect) {
+        cameraSelect.addEventListener('change', function () {
+            if (activeStream && cameraSelect.value) {
+                startCamera(cameraSelect.value);
+            }
+        });
+    }
+
+    if (usbSubmitBtn && usbInput) {
+        usbSubmitBtn.addEventListener('click', function () {
+            sendScannedToken(usbInput.value);
+        });
+        usbInput.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter') {
+                ev.preventDefault();
+                sendScannedToken(usbInput.value);
+            }
+        });
+    }
+
+    if (scannerForm) {
+        scannerForm.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            if (usbInput) {
+                sendScannedToken(usbInput.value);
+            }
+        });
+    }
+
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', function () {
+            if (challengeInput) {
+                challengeInput.value = '';
+            }
+            if (pinInput) {
+                pinInput.value = '';
+            }
+            if (pinSection) {
+                pinSection.hidden = true;
+            }
+            if (scanContainer) {
+                scanContainer.hidden = false;
+            }
+            setStatus('Scan your Staff QR card to continue.', '');
+        });
+    }
+
+    // Enforce numeric-only typing on PIN input
+    if (pinInput) {
+        pinInput.addEventListener('input', function () {
+            this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6);
+        });
+    }
+
+    window.addEventListener('beforeunload', function () {
+        stopCamera();
+    });
+
+    // If server returned page in QR tab (e.g., failed PIN attempt), keep QR tab selected
+    if (panelQrPin.getAttribute('data-initial-tab') === 'qr') {
+        switchTab('qr');
+    }
+})();

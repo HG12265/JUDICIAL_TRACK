@@ -267,6 +267,9 @@ final class AuthService
         $singleAssignment = $assignments[0];
         $mustChange = (bool) $userRow['must_change_password'];
         SessionManager::establishAuthenticatedSession($userId, $mustChange, (int) $singleAssignment['assignment_id']);
+        $_SESSION['jt_auth_method'] = 'PASSWORD';
+        $_SESSION['jt_reauth_at'] = time();
+        unset($_SESSION['jt_qr_cred_id'], $_SESSION['jt_qr_cred_ver'], $_SESSION['jt_pending_qr_challenge']);
 
         $isSuperAdmin = ($singleAssignment['role_code'] ?? '') === 'SUPER_ADMIN'
             && ($singleAssignment['assignment_scope'] ?? '') === 'DISTRICT';
@@ -367,6 +370,48 @@ final class AuthService
         }
 
         $activeRoleId = (int) $activeAssignment['role_id'];
+        $authMethod = (string) ($_SESSION['jt_auth_method'] ?? 'PASSWORD');
+
+        // Revalidate active Staff QR + PIN session against credential status, version & role eligibility
+        if ($authMethod === 'STAFF_QR_PIN') {
+            $credId = (int) ($_SESSION['jt_qr_cred_id'] ?? 0);
+            $credVer = (int) ($_SESSION['jt_qr_cred_ver'] ?? 0);
+            $roleCode = (string) ($activeAssignment['role_code'] ?? '');
+            $eligible = class_exists('StaffQrCredentialService')
+                ? StaffQrCredentialService::isRoleEligible($roleCode)
+                : in_array($roleCode, ['COMMON_FILING_STAFF', 'SECTION_STAFF', 'TABLE_STAFF'], true);
+
+            $qrCheck = $pdo->prepare(
+                "SELECT credential_status, credential_version
+                 FROM staff_qr_credentials
+                 WHERE staff_qr_credential_id = :cid AND user_id = :uid
+                 LIMIT 1"
+            );
+            $qrCheck->execute([':cid' => $credId, ':uid' => $userId]);
+            $qrRow = $qrCheck->fetch();
+
+            if (
+                !$eligible
+                || $qrRow === false
+                || (string) $qrRow['credential_status'] !== 'ACTIVE'
+                || (int) $qrRow['credential_version'] !== $credVer
+            ) {
+                AuditService::log(
+                    $pdo,
+                    $userId,
+                    'STAFF_QR_AUTH',
+                    'STAFF_QR_SESSION_INVALIDATED',
+                    'staff_qr_credentials',
+                    (string) $credId,
+                    null,
+                    ['reason' => 'CREDENTIAL_REVOKED_OR_CHANGED_OR_INELIGIBLE', 'result' => 'INVALIDATED'],
+                    jt_client_ip()
+                );
+                SessionManager::destroy();
+                return null;
+            }
+        }
+
         $permissions = self::fetchPermissionsForRoles($pdo, [$activeRoleId]);
         $roleCodes = [(string) $activeAssignment['role_code']];
 
@@ -456,6 +501,7 @@ final class AuthService
         }
 
         $_SESSION['jt_must_change_password'] = false;
+        $_SESSION['jt_reauth_at'] = time();
         SessionManager::regenerate();
 
         return ['ok' => true, 'message' => 'Password updated successfully.'];
