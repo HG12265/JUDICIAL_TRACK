@@ -53,20 +53,24 @@
             attempts = [1, 2];
         }
 
+        // Add white quiet-zone padding so tightly cropped screenshots decode reliably
+        var pad = 32;
         var decoded = null;
         for (var i = 0; i < attempts.length; i++) {
             var scale = attempts[i];
             var dw = Math.max(1, Math.round(w * scale));
             var dh = Math.max(1, Math.round(h * scale));
-            canvas.width = dw;
-            canvas.height = dh;
+            var cw = dw + (pad * 2);
+            var ch = dh + (pad * 2);
+            canvas.width = cw;
+            canvas.height = ch;
             ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, dw, dh);
-            ctx.drawImage(img, 0, 0, dw, dh);
+            ctx.fillRect(0, 0, cw, ch);
+            ctx.drawImage(img, pad, pad, dw, dh);
 
             try {
-                var imageData = ctx.getImageData(0, 0, dw, dh);
-                var result = window.jsQR(imageData.data, dw, dh, { inversionAttempts: 'attemptBoth' });
+                var imageData = ctx.getImageData(0, 0, cw, ch);
+                var result = window.jsQR(imageData.data, cw, ch, { inversionAttempts: 'attemptBoth' });
                 if (result && typeof result.data === 'string' && result.data.trim() !== '') {
                     decoded = result.data.trim();
                     break;
@@ -190,9 +194,16 @@
             var reader = new FileReader();
             reader.onload = function () {
                 var img = new Image();
+                var handled = false;
                 img.onload = function () {
+                    if (handled) {
+                        return;
+                    }
+                    handled = true;
+                    img.onload = null;
+                    img.onerror = null;
                     var res = decodeImageElement(img);
-                    img.src = '';
+                    img.removeAttribute('src');
                     if (res.ok) {
                         if (typeof cfg.onSuccess === 'function') {
                             cfg.onSuccess(res.token);
@@ -202,6 +213,12 @@
                     }
                 };
                 img.onerror = function () {
+                    if (handled) {
+                        return;
+                    }
+                    handled = true;
+                    img.onload = null;
+                    img.onerror = null;
                     reportError('Invalid image. The selected file could not be loaded as a valid image.');
                 };
                 img.src = typeof reader.result === 'string' ? reader.result : '';
