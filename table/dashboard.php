@@ -14,6 +14,7 @@ require_once dirname(__DIR__) . '/includes/services/ScrutinyService.php';
 require_once dirname(__DIR__) . '/includes/services/BenchClerkService.php';
 require_once dirname(__DIR__) . '/includes/services/CopyDocumentService.php';
 require_once dirname(__DIR__) . '/includes/services/CourtTransferService.php';
+require_once dirname(__DIR__) . '/includes/services/StorageService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -41,6 +42,8 @@ $scrutStats = $isScrutinyTable ? ScrutinyService::getScrutinyDashboardStats($pdo
 $scrutTransferStats = $isScrutinyTable ? CourtTransferService::getScrutinyTransferStats($pdo, $authUser) : null;
 $benchStats = $isBenchTable ? BenchClerkService::getBenchClerkDashboardStats($pdo, $authUser) : null;
 $copyStats = $isCopyTable ? CopyDocumentService::getCopyDashboardStats($pdo, $authUser) : null;
+$isStorageTable = StorageLocationService::isStorageSectionType($sectionTypeCode);
+$storageStats = $isStorageTable ? StorageService::getStorageDashboardStats($pdo, $authUser) : null;
 
 WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, WorkspaceNav::tableNav($authUser), [
     ['label' => 'Dashboard', 'href' => null],
@@ -172,6 +175,13 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
             <div class="stat-value"><?= e($mvStats['incoming_count']) ?></div>
             <div class="stat-note">Addressed to this Bench Clerk desk</div>
         </article>
+    </section>
+<?php elseif ($storageStats !== null): ?>
+    <section class="stats-grid" aria-label="Storage Work Table Summary">
+        <article class="stat-card"><div class="stat-label">Incoming Files</div><div class="stat-value"><?= e($storageStats['incoming_count']) ?></div><div class="stat-note">Addressed to this table</div></article>
+        <article class="stat-card"><div class="stat-label">Pending Storage Location</div><div class="stat-value"><?= e($storageStats['pending_storage_count']) ?></div><div class="stat-note">Awaiting shelf placement</div></article>
+        <article class="stat-card"><div class="stat-label">Stored Bundles</div><div class="stat-value"><?= e($storageStats['stored_bundles_count']) ?></div><div class="stat-note">Assigned active storage location</div></article>
+        <article class="stat-card"><div class="stat-label">Dispatched Files in Transit</div><div class="stat-value"><?= e($storageStats['dispatched_in_transit']) ?></div><div class="stat-note">Outgoing retrievals</div></article>
     </section>
 <?php elseif ($copyStats !== null): ?>
     <section class="stats-grid" aria-label="Copy Work Table Document Summary">

@@ -275,12 +275,13 @@ final class QrScannerService
                     );
                     throw new RuntimeException($docChk['reason']);
                 }
-            } elseif (($actor['section_type_code'] ?? '') === 'STENO' && $kind === 'DOCUMENT') {
+            } elseif (in_array((string) ($actor['section_type_code'] ?? ''), ['STENO', 'RECORD_SECTION', 'STORE_ROOM'], true) && $kind === 'DOCUMENT') {
+                $actType = ($actor['section_type_code'] ?? '') === 'STENO' ? 'UNAUTHORISED_STENO_MOVEMENT_DENIED' : 'UNAUTHORISED_STORAGE_ACCESS_DENIED';
                 AuditService::log(
                     $pdo,
                     (int) $authUser['user_id'],
                     'DISPATCH_RECEIPT',
-                    'UNAUTHORISED_STENO_MOVEMENT_DENIED',
+                    $actType,
                     'tracked_entities',
                     (string) $teId,
                     null,
@@ -288,12 +289,12 @@ final class QrScannerService
                         'scope'       => $actor['scope_label'],
                         'mode'        => 'dispatch',
                         'entity_kind' => $kind,
-                        'reason'      => 'STENO_BUNDLE_ONLY',
+                        'reason'      => 'BUNDLE_ONLY_SECTION',
                         'result'      => 'DENIED',
                     ],
                     $ip
                 );
-                throw new RuntimeException('Steno Section tracks physical case bundles only. Individual document QR movement is not authorised for Steno Section.');
+                throw new RuntimeException('This section tracks full physical case bundles only. Individual document QR movement is not authorised.');
             }
 
             $destOptions = WorkflowValidationService::getDispatchDestinationOptions($pdo, $actor, $item);

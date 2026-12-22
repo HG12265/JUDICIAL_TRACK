@@ -14,6 +14,7 @@ require_once dirname(__DIR__) . '/includes/services/ScrutinyService.php';
 require_once dirname(__DIR__) . '/includes/services/BenchClerkService.php';
 require_once dirname(__DIR__) . '/includes/services/CopyDocumentService.php';
 require_once dirname(__DIR__) . '/includes/services/CourtTransferService.php';
+require_once dirname(__DIR__) . '/includes/services/StorageService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -53,6 +54,8 @@ $scrutStats = $typeCode === 'SCRUTINY' ? ScrutinyService::getScrutinyDashboardSt
 $scrutTransferStats = $typeCode === 'SCRUTINY' ? CourtTransferService::getScrutinyTransferStats($pdo, $authUser) : null;
 $benchStats = $typeCode === 'BENCH_CLERK' ? BenchClerkService::getBenchClerkDashboardStats($pdo, $authUser) : null;
 $copyStats = $typeCode === 'COPY' ? CopyDocumentService::getCopyDashboardStats($pdo, $authUser) : null;
+$isStorageSec = StorageLocationService::isStorageSectionType($typeCode);
+$storageStats = $isStorageSec ? StorageService::getStorageDashboardStats($pdo, $authUser) : null;
 $isCourtHall = $typeCode === 'COURT_HALL';
 $isSteno = $typeCode === 'STENO';
 $isWorkflowStage = in_array($typeCode, ['SEALING', 'SCRUTINY', 'BENCH_CLERK', 'COURT_HALL', 'COPY', 'STENO'], true);
@@ -260,6 +263,46 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
                 <a class="btn btn-secondary btn-sm" href="/bench/issues.php">Temporary Issues (<?= e($benchStats['temporarily_issued_count']) ?>)</a>
                 <a class="btn btn-secondary btn-sm" href="/movement/incoming.php">Incoming Files (<?= e($mvStats['incoming_count']) ?>)</a>
                 <a class="btn btn-secondary btn-sm" href="/movement/history.php">Movement History</a>
+            </div>
+        </div>
+    </section>
+<?php elseif ($storageStats !== null): ?>
+    <section class="stats-grid" aria-label="Storage Section Summary">
+        <article class="stat-card">
+            <div class="stat-label">Incoming Files</div>
+            <div class="stat-value"><?= e($storageStats['incoming_count']) ?></div>
+            <div class="stat-note">Pending QR receipt scan</div>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Pending Storage Location</div>
+            <div class="stat-value"><?= e($storageStats['pending_storage_count']) ?></div>
+            <div class="stat-note">Received, awaiting shelf placement</div>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Stored Bundles</div>
+            <div class="stat-value"><?= e($storageStats['stored_bundles_count']) ?></div>
+            <div class="stat-note">Assigned active storage location</div>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Dispatched Files in Transit</div>
+            <div class="stat-value"><?= e($storageStats['dispatched_in_transit']) ?></div>
+            <div class="stat-note">Retrieved bundles awaiting receipt</div>
+        </article>
+    </section>
+
+    <section class="panel" aria-labelledby="storage-ops-title">
+        <div class="panel-header">
+            <h2 class="panel-title" id="storage-ops-title">Physical Bundle Storage Operations</h2>
+            <span class="badge badge-gold"><?= e($typeCode === 'STORE_ROOM' ? 'STORE ROOM' : 'RECORD SECTION') ?></span>
+        </div>
+        <div class="panel-body">
+            <div class="table-actions">
+                <a class="btn btn-gold btn-sm" href="/movement/receive.php">Receive</a>
+                <a class="btn btn-primary btn-sm" href="/movement/dispatch.php">Dispatch</a>
+                <a class="btn btn-secondary btn-sm" href="/storage/stored.php">Search Stored Bundles</a>
+                <a class="btn btn-secondary btn-sm" href="/storage/pending.php">Pending Storage (<?= e($storageStats['pending_storage_count']) ?>)</a>
+                <a class="btn btn-secondary btn-sm" href="/storage/locations.php">Storage Locations</a>
+                <a class="btn btn-secondary btn-sm" href="/storage/retrieved.php">Retrieved Bundles</a>
             </div>
         </div>
     </section>

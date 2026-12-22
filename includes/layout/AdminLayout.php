@@ -44,6 +44,8 @@ final class AdminLayout
                 ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'],
                 ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'],
                 ['key' => 'transfers', 'label' => 'Transfer History', 'href' => '/transfers/index.php', 'icon' => '&#8646;'],
+                ['key' => 'st_stored', 'label' => 'Stored Bundles', 'href' => '/storage/stored.php', 'icon' => '&#9745;'],
+                ['key' => 'st_locations', 'label' => 'Storage Locations', 'href' => '/storage/locations.php', 'icon' => '&#9638;'],
             ],
             'Administration' => [
                 ['key' => 'audit', 'label' => 'Audit Logs', 'href' => '/admin/audit/index.php', 'icon' => '&#9776;'],

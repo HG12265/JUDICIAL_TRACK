@@ -15,8 +15,8 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string
 final class WorkflowValidationService
 {
     /**
-     * Strictly enabled workflow routes up through Phase 14.
-     * Miscellaneous (Phase 15) and Record/Store archival routes remain gated.
+     * Strictly enabled workflow routes up through Phase 16.
+     * Phase 15 (Miscellaneous) remains ON HOLD and gated.
      *
      * @var array<int, string>
      */
@@ -32,6 +32,10 @@ final class WorkflowValidationService
         'STENO_TO_BENCH',
         'BENCH_TO_SCRUTINY_TRANSFER',
         'SCRUTINY_TO_SCRUTINY_TRANSFER',
+        'BENCH_TO_RECORD',
+        'BENCH_TO_STORE',
+        'RECORD_TO_BENCH',
+        'STORE_TO_BENCH',
     ];
 
     /**
@@ -156,14 +160,18 @@ final class WorkflowValidationService
             }
         }
 
+        if (in_array($srcTypeCode, ['RECORD_SECTION', 'STORE_ROOM'], true) && $entityKind !== 'CASE_BUNDLE') {
+            return $blocked('Record Section and Store Room track full physical case bundles only. Individual document QR movement is not authorised.');
+        }
+
         $targetBenchSectionId = null;
         $targetBenchTableId = null;
-        if (in_array($srcTypeCode, ['COURT_HALL', 'STENO'], true)) {
+        if (in_array($srcTypeCode, ['COURT_HALL', 'STENO', 'RECORD_SECTION', 'STORE_ROOM'], true)) {
             if ($entityKind !== 'CASE_BUNDLE') {
                 return $blocked(
                     $srcTypeCode === 'STENO'
                         ? 'Steno Section tracks physical case bundles only. Individual document QR movement is not authorised for Steno Section.'
-                        : 'Only physical case bundles temporarily issued to a Court Hall can be returned to the concerned Bench Clerk.'
+                        : 'Only physical case bundles can be returned to the concerned Bench Clerk.'
                 );
             }
             $respSecId = !empty($item['responsible_bench_section_id']) ? (int) $item['responsible_bench_section_id'] : 0;
@@ -218,7 +226,7 @@ final class WorkflowValidationService
         if ($srcTypeCode === 'BENCH_CLERK') {
             $ruleCodes = $entityKind === 'DOCUMENT'
                 ? ['BENCH_TO_COPY_DOCUMENT']
-                : ['BENCH_TO_COURTHALL', 'BENCH_TO_STENO', 'BENCH_TO_SCRUTINY_TRANSFER'];
+                : ['BENCH_TO_COURTHALL', 'BENCH_TO_STENO', 'BENCH_TO_SCRUTINY_TRANSFER', 'BENCH_TO_RECORD', 'BENCH_TO_STORE'];
         } elseif ($srcTypeCode === 'SCRUTINY') {
             $ruleCodes = $transferMode === 'INTERCOURT_DISPATCH'
                 ? ['SCRUTINY_TO_SCRUTINY_TRANSFER']
@@ -229,6 +237,10 @@ final class WorkflowValidationService
             $ruleCodes = ['STENO_TO_BENCH'];
         } elseif ($srcTypeCode === 'COURT_HALL') {
             $ruleCodes = ['COURTHALL_TO_BENCH'];
+        } elseif ($srcTypeCode === 'RECORD_SECTION') {
+            $ruleCodes = ['RECORD_TO_BENCH'];
+        } elseif ($srcTypeCode === 'STORE_ROOM') {
+            $ruleCodes = ['STORE_TO_BENCH'];
         }
         $ruleListSql = "'" . implode("','", $ruleCodes) . "'";
 
@@ -566,9 +578,22 @@ final class WorkflowValidationService
                 }
                 CourtTransferService::assertCompleteBundleForCourtTransfer($pdo, (int) $item['case_id'], (int) $item['bundle_id'], false);
                 $allowedRuleCodes = ['BENCH_TO_SCRUTINY_TRANSFER'];
+            } elseif (in_array((string) ($secRow['type_code'] ?? ''), ['RECORD_SECTION', 'STORE_ROOM'], true)) {
+                if (!class_exists('StorageService', false)) {
+                    require_once __DIR__ . '/StorageService.php';
+                }
+                $elig = StorageService::checkBundleEligibleForStorageDispatch($pdo, (int) $item['case_id'], (int) $item['bundle_id'], false);
+                if (!$elig['eligible']) {
+                    throw new RuntimeException($elig['reason']);
+                }
+                $allowedRuleCodes = [($secRow['type_code'] ?? '') === 'RECORD_SECTION' ? 'BENCH_TO_RECORD' : 'BENCH_TO_STORE'];
             } else {
                 $allowedRuleCodes = ['BENCH_TO_COURTHALL'];
             }
+        } elseif ($srcTypeCode === 'RECORD_SECTION') {
+            $allowedRuleCodes = ['RECORD_TO_BENCH'];
+        } elseif ($srcTypeCode === 'STORE_ROOM') {
+            $allowedRuleCodes = ['STORE_TO_BENCH'];
         } elseif ($srcTypeCode === 'SCRUTINY') {
             if ($activeTransfer !== null && (string) $activeTransfer['transfer_status'] === 'READY_FOR_COURT_TRANSFER') {
                 if ($courtId === (int) $actor['court_id']) {

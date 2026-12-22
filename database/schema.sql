@@ -759,10 +759,15 @@ CREATE TABLE IF NOT EXISTS storage_assignments (
     notes                 TEXT        NULL
 );
 
--- A bundle can have only one active STORED placement at a time
+-- Phase 16 (027_phase16_record_section_storage_tracking.sql) adds is_active on
+-- storage_racks/storage_shelves, position_label & is_exclusive on storage_locations,
+-- RETRIEVED_PENDING_DISPATCH + exclusive position uniqueness on storage_assignments,
+-- case_bundles.storage_status/latest_storage_assignment_id, and RECORD_TO_BENCH /
+-- STORE_TO_BENCH workflow rules (Phase 15 Miscellaneous remains ON HOLD).
+-- A bundle can have only one active STORED or RETRIEVED_PENDING_DISPATCH placement at a time
 CREATE UNIQUE INDEX IF NOT EXISTS uq_storage_assignments_active_bundle
     ON storage_assignments (bundle_id)
-    WHERE assignment_status = 'STORED';
+    WHERE assignment_status IN ('STORED', 'RETRIEVED_PENDING_DISPATCH');
 
 CREATE TABLE IF NOT EXISTS inventory_checks (
     check_id            BIGSERIAL PRIMARY KEY,

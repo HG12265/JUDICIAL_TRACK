@@ -173,6 +173,13 @@ final class WorkspaceNav
                 ['key' => 'tr_verified', 'label' => 'Verified Transfers', 'href' => '/scrutiny/transfers.php?queue=VERIFIED', 'icon' => '&#9745;'],
                 ['key' => 'transfers', 'label' => 'Transfer History', 'href' => '/transfers/index.php', 'icon' => '&#8646;'],
             ];
+        } elseif (in_array($typeCode, ['RECORD_SECTION', 'STORE_ROOM'], true)) {
+            $groups['Storage'] = [
+                ['key' => 'st_pending', 'label' => 'Pending Storage', 'href' => '/storage/pending.php', 'icon' => '&#9744;'],
+                ['key' => 'st_stored', 'label' => 'Stored Bundles', 'href' => '/storage/stored.php', 'icon' => '&#9745;'],
+                ['key' => 'st_locations', 'label' => 'Storage Locations', 'href' => '/storage/locations.php', 'icon' => '&#9638;'],
+                ['key' => 'st_retrieved', 'label' => 'Retrieved Bundles', 'href' => '/storage/retrieved.php', 'icon' => '&#8613;'],
+            ];
         } elseif ($typeCode === 'BENCH_CLERK') {
             $groups['Case Management'][] = ['key' => 'transfers', 'label' => 'Transfer History', 'href' => '/transfers/index.php', 'icon' => '&#8646;'];
         }
@@ -234,6 +241,13 @@ final class WorkspaceNav
                 ['key' => 'tr_pending', 'label' => 'Pending Transfer Verification', 'href' => '/scrutiny/transfers.php?queue=PENDING_VERIFICATION', 'icon' => '&#9744;'],
                 ['key' => 'tr_verified', 'label' => 'Verified Transfers', 'href' => '/scrutiny/transfers.php?queue=VERIFIED', 'icon' => '&#9745;'],
                 ['key' => 'transfers', 'label' => 'Transfer History', 'href' => '/transfers/index.php', 'icon' => '&#8646;'],
+            ];
+        } elseif (in_array($typeCode, ['RECORD_SECTION', 'STORE_ROOM'], true)) {
+            $groups['Storage'] = [
+                ['key' => 'st_pending', 'label' => 'Pending Storage', 'href' => '/storage/pending.php', 'icon' => '&#9744;'],
+                ['key' => 'st_stored', 'label' => 'Stored Bundles', 'href' => '/storage/stored.php', 'icon' => '&#9745;'],
+                ['key' => 'st_locations', 'label' => 'Storage Locations', 'href' => '/storage/locations.php', 'icon' => '&#9638;'],
+                ['key' => 'st_retrieved', 'label' => 'Retrieved Bundles', 'href' => '/storage/retrieved.php', 'icon' => '&#8613;'],
             ];
         } elseif ($typeCode === 'BENCH_CLERK') {
             $groups['Case Management'][] = ['key' => 'transfers', 'label' => 'Transfer History', 'href' => '/transfers/index.php', 'icon' => '&#8646;'];

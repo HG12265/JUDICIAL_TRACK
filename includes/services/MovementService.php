@@ -16,6 +16,7 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string
 require_once __DIR__ . '/QrScannerService.php';
 require_once __DIR__ . '/CopyDocumentService.php';
 require_once __DIR__ . '/CourtTransferService.php';
+require_once __DIR__ . '/StorageService.php';
 
 final class MovementService
 {
@@ -235,9 +236,9 @@ final class MovementService
             $mvRow = $insMv->fetch();
             $movementId = (int) $mvRow['movement_id'];
 
-            if ($kind === 'DOCUMENT' && ($actor['section_type_code'] ?? '') === 'STENO') {
-                $stenoDeniedAudit = ['teid' => $teId, 'kind' => $kind, 'item_ref' => $itemRef, 'reason' => 'STENO_BUNDLE_ONLY'];
-                throw new RuntimeException('Steno Section tracks physical case bundles only. Individual document QR movement is not authorised for Steno Section.');
+            if ($kind === 'DOCUMENT' && in_array((string) ($actor['section_type_code'] ?? ''), ['STENO', 'RECORD_SECTION', 'STORE_ROOM'], true)) {
+                $stenoDeniedAudit = ['teid' => $teId, 'kind' => $kind, 'item_ref' => $itemRef, 'reason' => 'BUNDLE_ONLY_SECTION'];
+                throw new RuntimeException('This section tracks full physical case bundles only. Individual document QR movement is not authorised.');
             }
 
             if ($kind === 'CASE_BUNDLE' && $dest['destination_type'] === 'INTERNAL') {
@@ -246,11 +247,15 @@ final class MovementService
                 if ($srcType === 'BENCH_CLERK') {
                     if ($ruleCode === 'BENCH_TO_SCRUTINY_TRANSFER') {
                         CourtTransferService::initiateFromBenchDispatchInTx($pdo, $actor, $item, $dest, $movementId, $remarks, $ip);
+                    } elseif (in_array($ruleCode, ['BENCH_TO_RECORD', 'BENCH_TO_STORE'], true)) {
+                        StorageService::handleBenchStorageDispatchInTx($pdo, $actor, $item, $movementId, $ip);
                     } else {
                         BenchClerkService::recordTemporaryIssueOnDispatchInTx($pdo, $actor, $item, $dest, $movementId, $remarks, $ip);
                     }
                 } elseif (in_array($srcType, ['COURT_HALL', 'STENO'], true)) {
                     BenchClerkService::handleTemporaryReturnDispatchInTx($pdo, $actor, $item, $dest, $movementId, $ip);
+                } elseif (in_array($srcType, ['RECORD_SECTION', 'STORE_ROOM'], true)) {
+                    StorageService::handleStorageRetrievalDispatchInTx($pdo, $actor, $item, $movementId, $ip);
                 } elseif ($srcType === 'SCRUTINY') {
                     if ($ruleCode === 'SCRUTINY_TO_SCRUTINY_TRANSFER') {
                         $tReason = (string) ($input['transfer_reason'] ?? '');
@@ -589,6 +594,7 @@ final class MovementService
             if ($kind === 'CASE_BUNDLE') {
                 $bStmt = $pdo->prepare(
                     'SELECT cb.bundle_id, cb.case_id, cb.bundle_reference_number, cb.scrutiny_status,
+                            cb.storage_status, cb.latest_storage_assignment_id,
                             c.temporary_case_number, c.permanent_case_number, c.case_status_code,
                             c.responsible_bench_section_id, c.responsible_bench_table_id
                      FROM case_bundles cb
@@ -606,6 +612,7 @@ final class MovementService
                 $isScrutinyReceiver = ($actor['section_type_code'] ?? '') === 'SCRUTINY';
                 $isBenchReceiver = ($actor['section_type_code'] ?? '') === 'BENCH_CLERK';
                 $isTempDestReceiver = in_array((string) ($actor['section_type_code'] ?? ''), ['COURT_HALL', 'STENO'], true);
+                $isStorageReceiver = in_array((string) ($actor['section_type_code'] ?? ''), ['RECORD_SECTION', 'STORE_ROOM'], true);
                 $benchReceiptInfo = ['is_return' => false];
 
                 $scrutinyTransferHandled = false;
@@ -613,6 +620,8 @@ final class MovementService
                     $benchReceiptInfo = BenchClerkService::handleBenchClerkBundleReceiptInTx($pdo, $actor, $bRow, $mv, $receiptId, $ip);
                 } elseif ($isTempDestReceiver) {
                     BenchClerkService::handleTemporaryDestinationReceiptInTx($pdo, $actor, $bRow, $movementId, $receiptId, $ip);
+                } elseif ($isStorageReceiver) {
+                    StorageService::handleStorageReceiptInTx($pdo, $actor, $bRow, $movementId, $receiptId, $ip);
                 } elseif ($isScrutinyReceiver) {
                     $trRes = CourtTransferService::handleScrutinyReceiptInTx($pdo, $actor, $bRow, $mv, $receiptId, $ip);
                     $scrutinyTransferHandled = $trRes['handled'];
