@@ -144,33 +144,51 @@ $qrImageUploadEnabled = StaffQrCredentialService::isImageUploadEnabled();
                 </div>
             <?php else: ?>
                 <?php if ($credStatus === 'ACTIVE'): ?>
-                    <h2 class="panel-title" style="margin-bottom: 10px;">Change Existing Secret PIN</h2>
-                    <form class="auth-form" method="post" action="/account/qr-pin.php" autocomplete="off" style="margin-bottom: 24px;">
-                        <?= SessionManager::csrfField() ?>
-                        <input type="hidden" name="action" value="change_pin">
-
-                        <div class="form-field">
-                            <label class="form-label" for="current_pin">Current 6-Digit PIN <span class="form-required">*</span></label>
-                            <input class="form-input staff-pin-input" type="password" id="current_pin" name="current_pin" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required data-pin-field>
+                    <div class="staff-qr-next-steps">
+                        <div class="staff-qr-next-title">Setup Complete &mdash; Ready for QR + PIN Sign-In</div>
+                        <p class="form-help" style="margin: 0 0 12px;">
+                            Next time you sign in, open the <strong>QR Code &amp; PIN</strong> tab on the login page, scan or upload your Staff QR card, and enter your 6-digit Secret PIN.
+                        </p>
+                        <div class="table-actions" style="flex-wrap: wrap; gap: 10px;">
+                            <a class="btn btn-primary" href="<?= e($returnHref) ?>">Go to Dashboard</a>
+                            <form method="post" action="/logout.php" style="margin: 0;">
+                                <?= SessionManager::csrfField() ?>
+                                <button type="submit" class="btn btn-gold">Sign Out &amp; Test QR Login</button>
+                            </form>
                         </div>
-                        <div class="form-field">
-                            <label class="form-label" for="change_new_pin">New 6-Digit PIN <span class="form-required">*</span></label>
-                            <input class="form-input staff-pin-input" type="password" id="change_new_pin" name="new_pin" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required data-pin-field>
-                        </div>
-                        <div class="form-field">
-                            <label class="form-label" for="change_confirm_pin">Confirm New 6-Digit PIN <span class="form-required">*</span></label>
-                            <input class="form-input staff-pin-input" type="password" id="change_confirm_pin" name="confirm_pin" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required data-pin-field>
-                        </div>
+                    </div>
 
-                        <button type="submit" class="btn btn-primary">Update Secret PIN</button>
-                    </form>
+                    <details class="staff-qr-accordion">
+                        <summary class="staff-qr-accordion-summary">Change Existing Secret PIN</summary>
+                        <div class="staff-qr-accordion-body">
+                            <form class="auth-form" method="post" action="/account/qr-pin.php" autocomplete="off">
+                                <?= SessionManager::csrfField() ?>
+                                <input type="hidden" name="action" value="change_pin">
 
-                    <div class="staff-qr-divider">Forgotten PIN Recovery</div>
+                                <div class="form-field">
+                                    <label class="form-label" for="current_pin">Current 6-Digit PIN <span class="form-required">*</span></label>
+                                    <input class="form-input staff-pin-input" type="password" id="current_pin" name="current_pin" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required data-pin-field>
+                                </div>
+                                <div class="form-field">
+                                    <label class="form-label" for="change_new_pin">New 6-Digit PIN <span class="form-required">*</span></label>
+                                    <input class="form-input staff-pin-input" type="password" id="change_new_pin" name="new_pin" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required data-pin-field>
+                                </div>
+                                <div class="form-field">
+                                    <label class="form-label" for="change_confirm_pin">Confirm New 6-Digit PIN <span class="form-required">*</span></label>
+                                    <input class="form-input staff-pin-input" type="password" id="change_confirm_pin" name="confirm_pin" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required data-pin-field>
+                                </div>
+
+                                <button type="submit" class="btn btn-primary">Update Secret PIN</button>
+                            </form>
+                        </div>
+                    </details>
+
+                    <details class="staff-qr-accordion">
+                        <summary class="staff-qr-accordion-summary">Forgotten PIN Recovery (Password + Staff QR)</summary>
+                        <div class="staff-qr-accordion-body">
+                <?php else: ?>
+                    <h2 class="panel-title" style="margin-bottom: 10px;">Complete First-Time PIN Enrolment</h2>
                 <?php endif; ?>
-
-                <h2 class="panel-title" style="margin-bottom: 10px;">
-                    <?= $credStatus === 'ACTIVE' ? 'Reset Forgotten PIN (Password + Staff QR)' : 'Complete First-Time PIN Enrolment' ?>
-                </h2>
                 <p class="form-help" style="margin-bottom: 14px;">
                     Confirm your current account password, scan your issued Staff QR card (via USB scanner or camera), and choose a 6-digit PIN. Avoid repeated digits or sequences like <code>123456</code>.
                 </p>
@@ -234,6 +252,10 @@ $qrImageUploadEnabled = StaffQrCredentialService::isImageUploadEnabled();
                         <a class="btn btn-secondary" href="<?= e($returnHref) ?>">Cancel</a>
                     </div>
                 </form>
+                <?php if ($credStatus === 'ACTIVE'): ?>
+                        </div>
+                    </details>
+                <?php endif; ?>
             <?php endif; ?>
         </section>
     </main>

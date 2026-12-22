@@ -1269,3 +1269,56 @@ a {
     gap: 8px;
     margin-top: 6px;
 }
+
+.staff-qr-next-steps {
+    border: 1px solid var(--color-success-border);
+    background-color: var(--color-success-bg);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    margin-bottom: 18px;
+}
+
+.staff-qr-next-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--color-success-text);
+    margin-bottom: 6px;
+}
+
+.staff-qr-accordion {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-white);
+    margin-bottom: 12px;
+}
+
+.staff-qr-accordion-summary {
+    cursor: pointer;
+    padding: 12px 14px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--color-primary-navy);
+    list-style: none;
+}
+
+.staff-qr-accordion-summary::-webkit-details-marker {
+    display: none;
+}
+
+.staff-qr-accordion-summary::before {
+    content: "+ ";
+    color: var(--color-gold-accent);
+    font-weight: 700;
+}
+
+.staff-qr-accordion[open] > .staff-qr-accordion-summary::before {
+    content: "− ";
+}
+
+.staff-qr-accordion[open] > .staff-qr-accordion-summary {
+    border-bottom: 1px solid var(--color-border);
+}
+
+.staff-qr-accordion-body {
+    padding: 14px;
+}
