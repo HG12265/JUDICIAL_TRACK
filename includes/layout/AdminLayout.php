@@ -43,6 +43,7 @@ final class AdminLayout
                 ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'],
                 ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'],
                 ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'],
+                ['key' => 'transfers', 'label' => 'Transfer History', 'href' => '/transfers/index.php', 'icon' => '&#8646;'],
             ],
             'Administration' => [
                 ['key' => 'audit', 'label' => 'Audit Logs', 'href' => '/admin/audit/index.php', 'icon' => '&#9776;'],

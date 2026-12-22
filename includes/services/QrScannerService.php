@@ -199,26 +199,34 @@ final class QrScannerService
                     throw new RuntimeException($sealChk['reason']);
                 }
             } elseif (($actor['section_type_code'] ?? '') === 'SCRUTINY') {
-                $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
-                if (!$scrutChk['verified']) {
-                    AuditService::log(
-                        $pdo,
-                        (int) $authUser['user_id'],
-                        'DISPATCH_RECEIPT',
-                        'INCOMPLETE_SCRUTINY_DISPATCH_REJECTED',
-                        'tracked_entities',
-                        (string) $teId,
-                        null,
-                        [
-                            'scope'       => $actor['scope_label'],
-                            'mode'        => 'dispatch',
-                            'entity_kind' => $kind,
-                            'reason'      => 'INCOMPLETE_SCRUTINY',
-                            'result'      => 'DENIED',
-                        ],
-                        $ip
-                    );
-                    throw new RuntimeException($scrutChk['reason']);
+                if (!class_exists('CourtTransferService', false)) {
+                    require_once __DIR__ . '/CourtTransferService.php';
+                }
+                $activeTrForScrut = ($kind === 'CASE_BUNDLE' && !empty($item['bundle_id']))
+                    ? CourtTransferService::getActiveTransferForBundle($pdo, (int) $item['bundle_id'])
+                    : null;
+                if ($activeTrForScrut === null) {
+                    $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
+                    if (!$scrutChk['verified']) {
+                        AuditService::log(
+                            $pdo,
+                            (int) $authUser['user_id'],
+                            'DISPATCH_RECEIPT',
+                            'INCOMPLETE_SCRUTINY_DISPATCH_REJECTED',
+                            'tracked_entities',
+                            (string) $teId,
+                            null,
+                            [
+                                'scope'       => $actor['scope_label'],
+                                'mode'        => 'dispatch',
+                                'entity_kind' => $kind,
+                                'reason'      => 'INCOMPLETE_SCRUTINY',
+                                'result'      => 'DENIED',
+                            ],
+                            $ip
+                        );
+                        throw new RuntimeException($scrutChk['reason']);
+                    }
                 }
             } elseif (($actor['section_type_code'] ?? '') === 'BENCH_CLERK' && $kind === 'CASE_BUNDLE') {
                 $benchChk = BenchClerkService::checkBundleEligibleForBenchDispatch($pdo, $actor, $item);
@@ -402,6 +410,25 @@ final class QrScannerService
             $reinsertionContext = CopyDocumentService::getReinsertionContextForReceive($pdo, $actor, $item, $activeMv);
         }
 
+        $activeTransferSummary = null;
+        if ($kind === 'CASE_BUNDLE' && !empty($item['bundle_id'])) {
+            if (!class_exists('CourtTransferService', false)) {
+                require_once __DIR__ . '/CourtTransferService.php';
+            }
+            $trRow = CourtTransferService::getActiveTransferForBundle($pdo, (int) $item['bundle_id']);
+            if ($trRow !== null) {
+                $activeTransferSummary = [
+                    'transfer_id'           => (int) $trRow['transfer_id'],
+                    'transfer_reference'    => $trRow['transfer_reference'],
+                    'transfer_status'       => (string) $trRow['transfer_status'],
+                    'transfer_status_label' => CourtTransferService::statusLabel((string) $trRow['transfer_status']),
+                    'from_court_id'         => (int) $trRow['from_court_id'],
+                    'to_court_id'           => $trRow['to_court_id'] !== null ? (int) $trRow['to_court_id'] : null,
+                    'transfer_reason'       => $trRow['transfer_reason'],
+                ];
+            }
+        }
+
         return [
             'qr_id'                          => (int) $qr['qr_id'],
             'qr_token'                       => $token,
@@ -413,6 +440,7 @@ final class QrScannerService
             'detached_docs_count'            => $detachedDocsCount,
             'pending_reinsertion_docs_count' => $pendingReinsertionDocsCount,
             'reinsertion_context'            => $reinsertionContext,
+            'active_transfer'                => $activeTransferSummary,
             'active_movement'                => $activeMv,
             'destination_options'            => $destOptions,
             'actor'                          => $actor,

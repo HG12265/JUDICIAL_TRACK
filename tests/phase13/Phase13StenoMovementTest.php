@@ -95,17 +95,17 @@ final class Phase13StenoMovementTestRunner
         $pipes = [];
 
         try {
-            // 1. Verify Migration 023 schema, workflow rules, CHECK constraint & absence of judgement/typing tables
-            $mig23 = (int) $pdo->query("SELECT COUNT(*) FROM schema_migrations WHERE version = '023_phase13_steno_physical_movement.sql'")->fetchColumn();
+            // 1. Verify Migration 024 removes steno_division & activates unified BENCH_TO_STENO / STENO_TO_BENCH rules
+            $mig24 = (int) $pdo->query("SELECT COUNT(*) FROM schema_migrations WHERE version = '024_remove_steno_divisions.sql'")->fetchColumn();
             $colDiv = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='sections' AND column_name='steno_division'")->fetchColumn();
-            $chkDiv = (string) $pdo->query("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='chk_sections_steno_division'")->fetchColumn();
             $purpCnt = (int) $pdo->query("SELECT COUNT(*) FROM movement_purposes WHERE purpose_code='STENO_RETURN' AND is_active=TRUE")->fetchColumn();
-            $rulesCnt = (int) $pdo->query("SELECT COUNT(*) FROM workflow_rules WHERE rule_code IN ('BENCH_TO_STENO_CIVIL','BENCH_TO_STENO_CRIME','STENO_CIVIL_TO_BENCH','STENO_CRIME_TO_BENCH') AND is_active=TRUE AND requires_same_court=TRUE")->fetchColumn();
+            $rulesCnt = (int) $pdo->query("SELECT COUNT(*) FROM workflow_rules WHERE rule_code IN ('BENCH_TO_STENO','STENO_TO_BENCH') AND is_active=TRUE AND requires_same_court=TRUE")->fetchColumn();
+            $oldRulesActive = (int) $pdo->query("SELECT COUNT(*) FROM workflow_rules WHERE rule_code IN ('BENCH_TO_STENO_CIVIL','BENCH_TO_STENO_CRIME','STENO_CIVIL_TO_BENCH','STENO_CRIME_TO_BENCH') AND is_active=TRUE")->fetchColumn();
             $forbiddenTbls = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('steno_judgements','steno_typing_tasks','steno_questioning','steno_hearings','steno_judgement_history')")->fetchColumn();
 
             $this->assertTrue(
-                $mig23 === 1 && $colDiv === 1 && str_contains($chkDiv, 'CIVIL') && str_contains($chkDiv, 'CRIME') && $purpCnt === 1 && $rulesCnt === 4 && $forbiddenTbls === 0,
-                'P13-Schema-01: Migration 023 adds steno_division CHECK, STENO_RETURN purpose, 4 same-court workflow rules, and zero judgement/typing/hearing tables'
+                $mig24 === 1 && $colDiv === 0 && $purpCnt === 1 && $rulesCnt === 2 && $oldRulesActive === 0 && $forbiddenTbls === 0,
+                'P13-Schema-01: Migration 024 removes steno_division, enables unified BENCH_TO_STENO & STENO_TO_BENCH rules, deactivates division rules, and keeps zero judgement/typing/hearing tables'
             );
 
             $expectFail = static function (callable $fn): bool {
@@ -157,12 +157,12 @@ final class Phase13StenoMovementTestRunner
                 $created['court_ids'][] = $id;
                 return $id;
             };
-            $mkSec = static function (int $cid, string $typeCode, string $code, string $name, ?string $sdiv = null) use ($pdo, $secTypeMap, &$created): int {
+            $mkSec = static function (int $cid, string $typeCode, string $code, string $name) use ($pdo, $secTypeMap, &$created): int {
                 $stmt = $pdo->prepare(
-                    "INSERT INTO sections (section_type_id, court_id, section_code, section_name, scope_level, steno_division, is_active)
-                     VALUES (:tid, :cid, :c, :n, 'COURT', :sd, TRUE) RETURNING section_id"
+                    "INSERT INTO sections (section_type_id, court_id, section_code, section_name, scope_level, is_active)
+                     VALUES (:tid, :cid, :c, :n, 'COURT', TRUE) RETURNING section_id"
                 );
-                $stmt->execute([':tid' => $secTypeMap[$typeCode], ':cid' => $cid, ':c' => $code, ':n' => $name, ':sd' => $sdiv]);
+                $stmt->execute([':tid' => $secTypeMap[$typeCode], ':cid' => $cid, ':c' => $code, ':n' => $name]);
                 $id = (int) $stmt->fetchColumn();
                 $created['section_ids'][] = $id;
                 return $id;
@@ -227,14 +227,13 @@ final class Phase13StenoMovementTestRunner
             $benchA2Id = $mkSec($courtAId, 'BENCH_CLERK', 'P13BA2' . $suffix, 'Bench Clerk A2 ' . $suffix);
             $copyAId = $mkSec($courtAId, 'COPY', 'P13CPY' . $suffix, 'Copy A ' . $suffix);
 
-            // 2. Super Admin OrganisationService Steno division validation & creation
+            // 2. Super Admin OrganisationService creates plain Steno Section (no divisions)
             $adminUser = $mkUser('p13_sa_' . strtolower($suffix), 'P13 Super Admin', 'SUPER_ADMIN', null, null);
             $stenoCivilAId = OrganisationService::createSection($pdo, [
                 'court_id'        => $courtAId,
                 'section_type_id' => $secTypeMap['STENO'],
                 'section_code'    => 'P13STC' . $suffix,
-                'section_name'    => 'Civil Steno A ' . $suffix,
-                'steno_division'  => 'CIVIL',
+                'section_name'    => 'Steno Section A ' . $suffix,
             ], $adminUser['user_id'], '127.0.0.1');
             $created['section_ids'][] = $stenoCivilAId;
 
@@ -242,39 +241,19 @@ final class Phase13StenoMovementTestRunner
                 'court_id'        => $courtAId,
                 'section_type_id' => $secTypeMap['STENO'],
                 'section_code'    => 'P13STR' . $suffix,
-                'section_name'    => 'Crime Steno A ' . $suffix,
-                'steno_division'  => 'CRIME',
+                'section_name'    => 'Steno Section A2 ' . $suffix,
             ], $adminUser['user_id'], '127.0.0.1');
             $created['section_ids'][] = $stenoCrimeAId;
 
-            $stenoBId = $mkSec($courtBId, 'STENO', 'P13STB' . $suffix, 'Civil Steno B ' . $suffix, 'CIVIL');
-
-            $invalidDivRejected = $expectFail(fn () => OrganisationService::createSection($pdo, [
-                'court_id'        => $courtAId,
-                'section_type_id' => $secTypeMap['COPY'],
-                'section_code'    => 'P13BAD' . $suffix,
-                'section_name'    => 'Bad Copy Div ' . $suffix,
-                'steno_division'  => 'CIVIL',
-            ], $adminUser['user_id'], '127.0.0.1'));
-
-            $dbInvalidDivRejected = $expectFail(static function () use ($pdo, $stenoCivilAId): void {
-                $pdo->exec("SAVEPOINT sp_bad_div");
-                try {
-                    $pdo->exec("UPDATE sections SET steno_division = 'INVALID' WHERE section_id = " . $stenoCivilAId);
-                    $pdo->exec("RELEASE SAVEPOINT sp_bad_div");
-                } catch (Throwable $e) {
-                    $pdo->exec("ROLLBACK TO SAVEPOINT sp_bad_div");
-                    throw $e;
-                }
-            });
+            $stenoBId = $mkSec($courtBId, 'STENO', 'P13STB' . $suffix, 'Steno Section B ' . $suffix);
 
             $this->assertTrue(
-                $stenoCivilAId > 0 && $stenoCrimeAId > 0 && $invalidDivRejected && $dbInvalidDivRejected,
-                'P13-Org-01: Civil & Crime Steno sections configured cleanly; invalid division rejected at service and DB CHECK level'
+                $stenoCivilAId > 0 && $stenoCrimeAId > 0 && $stenoBId > 0,
+                'P13-Org-01: Plain Steno sections created without divisions'
             );
 
-            $stenoCrimeT1Id = $mkTbl($courtAId, $stenoCrimeAId, 'P13CRT1' . $suffix, 'Crime Steno Desk 1');
-            $stenoCrimeT2Id = $mkTbl($courtAId, $stenoCrimeAId, 'P13CRT2' . $suffix, 'Crime Steno Desk 2');
+            $stenoCrimeT1Id = $mkTbl($courtAId, $stenoCrimeAId, 'P13CRT1' . $suffix, 'Steno Desk 1');
+            $stenoCrimeT2Id = $mkTbl($courtAId, $stenoCrimeAId, 'P13CRT2' . $suffix, 'Steno Desk 2');
 
             // Create operational staff users (1 user = 1 role = 1 assignment)
             $cfUser = $mkUser('p13_cf_' . strtolower($suffix), 'P13 CF Staff', 'COMMON_FILING_STAFF', null, $cfSecId);
@@ -283,10 +262,10 @@ final class Phase13StenoMovementTestRunner
             $benchA1User = $mkUser('p13_b1_' . strtolower($suffix), 'P13 Bench A1', 'SECTION_STAFF', $courtAId, $benchA1Id);
             $benchA2User = $mkUser('p13_b2_' . strtolower($suffix), 'P13 Bench A2', 'SECTION_STAFF', $courtAId, $benchA2Id);
             $copyUser = $mkUser('p13_cp_' . strtolower($suffix), 'P13 Copy Staff', 'SECTION_STAFF', $courtAId, $copyAId);
-            $stenoCivilUser = $mkUser('p13_cv_' . strtolower($suffix), 'P13 Civil Steno', 'SECTION_STAFF', $courtAId, $stenoCivilAId);
-            $stenoCrimeSecUser = $mkUser('p13_crs_' . strtolower($suffix), 'P13 Crime Steno Sec', 'SECTION_STAFF', $courtAId, $stenoCrimeAId);
-            $stenoCrimeT1User = $mkUser('p13_ct1_' . strtolower($suffix), 'P13 Crime Desk 1', 'TABLE_STAFF', $courtAId, $stenoCrimeAId, $stenoCrimeT1Id);
-            $stenoCrimeT2User = $mkUser('p13_ct2_' . strtolower($suffix), 'P13 Crime Desk 2', 'TABLE_STAFF', $courtAId, $stenoCrimeAId, $stenoCrimeT2Id);
+            $stenoCivilUser = $mkUser('p13_cv_' . strtolower($suffix), 'P13 Steno Staff A', 'SECTION_STAFF', $courtAId, $stenoCivilAId);
+            $stenoCrimeSecUser = $mkUser('p13_crs_' . strtolower($suffix), 'P13 Steno Staff A2', 'SECTION_STAFF', $courtAId, $stenoCrimeAId);
+            $stenoCrimeT1User = $mkUser('p13_ct1_' . strtolower($suffix), 'P13 Steno Desk 1', 'TABLE_STAFF', $courtAId, $stenoCrimeAId, $stenoCrimeT1Id);
+            $stenoCrimeT2User = $mkUser('p13_ct2_' . strtolower($suffix), 'P13 Steno Desk 2', 'TABLE_STAFF', $courtAId, $stenoCrimeAId, $stenoCrimeT2Id);
             $stenoBUser = $mkUser('p13_sb_' . strtolower($suffix), 'P13 Steno B', 'SECTION_STAFF', $courtBId, $stenoBId);
 
             // Helper: register a case with 2 docs and push it cleanly to Bench Clerk A1 verified custody
@@ -356,7 +335,7 @@ final class Phase13StenoMovementTestRunner
             $c1 = $mkBenchCase('P13T1-' . $suffix, 'P13-OS-1/' . $suffix);
             $c2 = $mkBenchCase('P13T2-' . $suffix, 'P13-SC-2/' . $suffix);
 
-            // 3. Dispatch destination options include Civil & Crime Steno with division labels, exclude Court B Steno
+            // 3. Dispatch destination options include same-court Steno sections without division labels, exclude Court B Steno
             $resBench = QrScannerService::resolveScannedQr($pdo, $benchA1User['auth'], $c1['bundle_tok'], 'dispatch', '127.0.0.1');
             $secOpts = $resBench['destination_options']['sections'] ?? [];
             $optMap = [];
@@ -366,9 +345,8 @@ final class Phase13StenoMovementTestRunner
             $this->assertTrue(
                 isset($optMap[$stenoCivilAId], $optMap[$stenoCrimeAId])
                 && !isset($optMap[$stenoBId])
-                && ($optMap[$stenoCivilAId]['steno_division_label'] ?? '') === 'Civil Judgement'
-                && ($optMap[$stenoCrimeAId]['steno_division_label'] ?? '') === 'Criminal Questioning / Judgement',
-                'P13-Route-01: Bench Clerk sees same-court Civil & Crime Steno with division labels and excludes Court B Steno'
+                && !array_key_exists('steno_division_label', $optMap[$stenoCivilAId]),
+                'P13-Route-01: Bench Clerk sees same-court Steno sections without division labels and excludes Court B Steno'
             );
 
             // 4. Cross-court dispatch rejected
@@ -629,20 +607,23 @@ final class Phase13StenoMovementTestRunner
 
             $this->assertTrue(
                 $dCivil['code'] === 200 && !$hasPhpWarn($dCivil['body'])
-                && str_contains($dCivil['body'], 'Civil Steno')
+                && str_contains($dCivil['body'], 'Steno Section')
+                && !str_contains($dCivil['body'], 'Civil Steno')
+                && !str_contains($dCivil['body'], 'Assigned Division')
                 && str_contains($dCivil['body'], 'Incoming Files')
                 && str_contains($dCivil['body'], 'Files in Current Custody')
                 && str_contains($dCivil['body'], 'Dispatched Files in Transit')
                 && !str_contains($dCivil['body'], 'Scheduled Hearings')
                 && $cCivil['code'] === 200 && !$hasPhpWarn($cCivil['body'])
                 && $dCrimeT1['code'] === 200 && !$hasPhpWarn($dCrimeT1['body'])
-                && str_contains($dCrimeT1['body'], 'Crime Steno'),
-                'P13-HTTP-01: Civil Steno dashboard, In My Custody, and Crime Steno Table dashboard render HTTP 200 with zero PHP warnings and zero hearing stats',
+                && str_contains($dCrimeT1['body'], 'Steno Section')
+                && !str_contains($dCrimeT1['body'], 'Crime Steno'),
+                'P13-HTTP-01: Steno dashboard, In My Custody, and Steno Table dashboard render HTTP 200 with zero PHP warnings, zero divisions, and zero hearing stats',
                 sprintf(
-                    'dCivil=%d(warn=%d,url=%s) cCivil=%d(warn=%d) dCrimeT1=%d(warn=%d,url=%s)',
-                    $dCivil['code'], (int) $hasPhpWarn($dCivil['body']), $dCivil['url'],
+                    'dCivil=%d(warn=%d,hasSteno=%d,hasCiv=%d,hasDiv=%d) cCivil=%d(warn=%d) dCrimeT1=%d(warn=%d,hasSteno=%d,hasCrime=%d)',
+                    $dCivil['code'], (int) $hasPhpWarn($dCivil['body']), (int) str_contains($dCivil['body'], 'Steno Section'), (int) str_contains($dCivil['body'], 'Civil Steno'), (int) str_contains($dCivil['body'], 'Assigned Division'),
                     $cCivil['code'], (int) $hasPhpWarn($cCivil['body']),
-                    $dCrimeT1['code'], (int) $hasPhpWarn($dCrimeT1['body']), $dCrimeT1['url']
+                    $dCrimeT1['code'], (int) $hasPhpWarn($dCrimeT1['body']), (int) str_contains($dCrimeT1['body'], 'Steno Section'), (int) str_contains($dCrimeT1['body'], 'Crime Steno')
                 )
             );
         } catch (Throwable $e) {

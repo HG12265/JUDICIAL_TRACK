@@ -15,9 +15,8 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string
 final class WorkflowValidationService
 {
     /**
-     * Strictly enabled workflow routes up through Phase 13.
-     * Scrutiny Transfer (Phase 14), Miscellaneous (Phase 15),
-     * and Record/Store archival routes remain gated.
+     * Strictly enabled workflow routes up through Phase 14.
+     * Miscellaneous (Phase 15) and Record/Store archival routes remain gated.
      *
      * @var array<int, string>
      */
@@ -29,10 +28,10 @@ final class WorkflowValidationService
         'COURTHALL_TO_BENCH',
         'BENCH_TO_COPY_DOCUMENT',
         'COPY_DOCUMENT_TO_BENCH',
-        'BENCH_TO_STENO_CIVIL',
-        'BENCH_TO_STENO_CRIME',
-        'STENO_CIVIL_TO_BENCH',
-        'STENO_CRIME_TO_BENCH',
+        'BENCH_TO_STENO',
+        'STENO_TO_BENCH',
+        'BENCH_TO_SCRUTINY_TRANSFER',
+        'SCRUTINY_TO_SCRUTINY_TRANSFER',
     ];
 
     /**
@@ -83,18 +82,60 @@ final class WorkflowValidationService
             }
         }
 
-        if ($srcTypeCode === 'SCRUTINY') {
-            if (!class_exists('ScrutinyService', false)) {
-                require_once __DIR__ . '/ScrutinyService.php';
+        $activeTransfer = null;
+        $transferMode = 'NONE';
+        if ($entityKind === 'CASE_BUNDLE' && !empty($item['bundle_id'])) {
+            if (!class_exists('CourtTransferService', false)) {
+                require_once __DIR__ . '/CourtTransferService.php';
             }
-            $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
-            if (!$scrutChk['verified']) {
-                return $blocked($scrutChk['reason']);
+            $activeTransfer = CourtTransferService::getActiveTransferForBundle($pdo, (int) $item['bundle_id']);
+        }
+
+        if ($srcTypeCode === 'SCRUTINY') {
+            if ($entityKind === 'DOCUMENT' && $activeTransfer !== null) {
+                return $blocked('Individual document QR movement is not allowed during an active court transfer.');
+            }
+            if ($activeTransfer !== null) {
+                $tStatus = (string) $activeTransfer['transfer_status'];
+                if ($tStatus === 'READY_FOR_COURT_TRANSFER') {
+                    if ((int) $activeTransfer['from_court_id'] !== (int) $actor['court_id']) {
+                        return $blocked('Only the sending court Scrutiny section can dispatch this court transfer.');
+                    }
+                    $comp = CourtTransferService::checkCompleteBundleForCourtTransfer($pdo, (int) $item['case_id'], (int) $item['bundle_id'], false);
+                    if (!$comp['complete']) {
+                        return $blocked($comp['reason']);
+                    }
+                    $transferMode = 'INTERCOURT_DISPATCH';
+                } elseif (in_array($tStatus, ['PENDING_TRANSFER_VERIFICATION', 'DISCREPANCY_RECORDED'], true)) {
+                    return $blocked('Complete physical document verification and resolve any discrepancies before forwarding this transferred bundle.');
+                } elseif ($tStatus === 'TRANSFER_VERIFIED') {
+                    if ((int) ($activeTransfer['to_court_id'] ?? 0) !== (int) $actor['court_id']) {
+                        return $blocked('Only the receiving court Scrutiny section can forward this verified transfer.');
+                    }
+                    $comp = CourtTransferService::checkCompleteBundleForCourtTransfer($pdo, (int) $item['case_id'], (int) $item['bundle_id'], false);
+                    if (!$comp['complete']) {
+                        return $blocked($comp['reason']);
+                    }
+                    $transferMode = 'TRANSFER_BENCH_DISPATCH';
+                } else {
+                    return $blocked('This bundle has an active court transfer in stage: ' . CourtTransferService::statusLabel($tStatus) . '.');
+                }
+            } else {
+                if (!class_exists('ScrutinyService', false)) {
+                    require_once __DIR__ . '/ScrutinyService.php';
+                }
+                $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
+                if (!$scrutChk['verified']) {
+                    return $blocked($scrutChk['reason']);
+                }
             }
         }
 
         if ($srcTypeCode === 'BENCH_CLERK') {
             if ($entityKind === 'CASE_BUNDLE') {
+                if ($activeTransfer !== null) {
+                    return $blocked('This bundle is currently part of an active court transfer (' . ($activeTransfer['transfer_reference'] ?? '') . ').');
+                }
                 if (!class_exists('BenchClerkService', false)) {
                     require_once __DIR__ . '/BenchClerkService.php';
                 }
@@ -177,11 +218,15 @@ final class WorkflowValidationService
         if ($srcTypeCode === 'BENCH_CLERK') {
             $ruleCodes = $entityKind === 'DOCUMENT'
                 ? ['BENCH_TO_COPY_DOCUMENT']
-                : ['BENCH_TO_COURTHALL', 'BENCH_TO_STENO_CIVIL', 'BENCH_TO_STENO_CRIME'];
+                : ['BENCH_TO_COURTHALL', 'BENCH_TO_STENO', 'BENCH_TO_SCRUTINY_TRANSFER'];
+        } elseif ($srcTypeCode === 'SCRUTINY') {
+            $ruleCodes = $transferMode === 'INTERCOURT_DISPATCH'
+                ? ['SCRUTINY_TO_SCRUTINY_TRANSFER']
+                : ['SCRUTINY_TO_BENCH'];
         } elseif ($srcTypeCode === 'COPY') {
             $ruleCodes = ['COPY_DOCUMENT_TO_BENCH'];
         } elseif ($srcTypeCode === 'STENO') {
-            $ruleCodes = ['STENO_CIVIL_TO_BENCH', 'STENO_CRIME_TO_BENCH'];
+            $ruleCodes = ['STENO_TO_BENCH'];
         } elseif ($srcTypeCode === 'COURT_HALL') {
             $ruleCodes = ['COURTHALL_TO_BENCH'];
         }
@@ -214,10 +259,20 @@ final class WorkflowValidationService
 
         // Determine permitted target court(s)
         $targetCourtIds = [];
+        $excludeSelfCourt = false;
         if ($srcTypeCode === 'COMMON_FILING') {
             $targetCourtIds = [$caseCourtId];
+        } elseif ($srcTypeCode === 'SCRUTINY' && $transferMode === 'INTERCOURT_DISPATCH') {
+            $excludeSelfCourt = true;
+            $cRows = $pdo->query('SELECT court_id FROM courts WHERE is_active = TRUE AND court_id <> ' . (int) $actor['court_id'])->fetchAll(PDO::FETCH_COLUMN);
+            $targetCourtIds = array_map('intval', $cRows);
         } else {
             $targetCourtIds = [$actor['court_id'] !== null ? (int) $actor['court_id'] : $caseCourtId];
+        }
+        if (count($targetCourtIds) === 0) {
+            return $blocked($excludeSelfCourt
+                ? 'No other active destination courts are configured for inter-court transfer.'
+                : 'No active authorised destination court is available.');
         }
         $courtPlaceholders = implode(',', array_map('intval', $targetCourtIds));
 
@@ -228,7 +283,7 @@ final class WorkflowValidationService
              ORDER BY display_order ASC, court_name ASC"
         )->fetchAll();
 
-        $secSql = "SELECT s.section_id, s.court_id, s.section_code, s.section_name, s.steno_division, st.type_code, st.type_name
+        $secSql = "SELECT s.section_id, s.court_id, s.section_code, s.section_name, st.type_code, st.type_name
                    FROM sections s
                    JOIN section_types st ON st.section_type_id = s.section_type_id
                    WHERE s.is_active = TRUE
@@ -248,19 +303,6 @@ final class WorkflowValidationService
         $secStmt = $pdo->prepare($secSql);
         $secStmt->execute($secParams);
         $sections = $secStmt->fetchAll();
-        foreach ($sections as &$secOpt) {
-            if (($secOpt['type_code'] ?? '') === 'STENO') {
-                $div = strtoupper((string) ($secOpt['steno_division'] ?? ''));
-                $secOpt['steno_division_label'] = match ($div) {
-                    'CIVIL' => 'Civil Judgement',
-                    'CRIME' => 'Criminal Questioning / Judgement',
-                    default => null,
-                };
-            } else {
-                $secOpt['steno_division_label'] = null;
-            }
-        }
-        unset($secOpt);
 
         $tables = [];
         if (count($sections) > 0) {
@@ -303,13 +345,16 @@ final class WorkflowValidationService
 
         return [
             'internal_allowed'        => count($courts) > 0 && count($sections) > 0,
+            'transfer_mode'           => $transferMode,
             'internal_blocked_reason' => count($sections) === 0
                 ? match ($srcTypeCode) {
                     'SEALING'     => 'No active Scrutiny (Sheristadar) Section is configured for this court. Configure an active Scrutiny Section before dispatching sealed bundles.',
-                    'SCRUTINY'    => 'No active Bench Clerk Section is configured for this court. Configure an active Bench Clerk Section before dispatching verified bundles.',
+                    'SCRUTINY'    => $transferMode === 'INTERCOURT_DISPATCH'
+                        ? 'No active Scrutiny (Sheristadar) Section is configured in any other active court.'
+                        : 'No active Bench Clerk Section is configured for this court. Configure an active Bench Clerk Section before dispatching verified bundles.',
                     'BENCH_CLERK' => $entityKind === 'DOCUMENT'
                         ? 'No active Copy Section is configured for this court. Configure an active Copy Section before dispatching individual documents.'
-                        : 'No active Court Hall or Steno Section is configured for this court. Configure an active Court Hall or Steno Section before issuing bundles temporarily.',
+                        : 'No active Court Hall, Steno, or Scrutiny Section is configured for this court.',
                     'COURT_HALL'  => 'The concerned Bench Clerk Section for this case is inactive or missing.',
                     'STENO'       => 'The concerned Bench Clerk Section for this case is inactive or missing.',
                     'COPY'        => 'The concerned Bench Clerk Section for this document is inactive or missing.',
@@ -360,17 +405,38 @@ final class WorkflowValidationService
                 throw new RuntimeException($sealChk['reason']);
             }
         }
-        if ($srcTypeCode === 'SCRUTINY') {
-            if (!class_exists('ScrutinyService', false)) {
-                require_once __DIR__ . '/ScrutinyService.php';
+        $activeTransfer = null;
+        if ($entityKind === 'CASE_BUNDLE' && !empty($item['bundle_id'])) {
+            if (!class_exists('CourtTransferService', false)) {
+                require_once __DIR__ . '/CourtTransferService.php';
             }
-            $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
-            if (!$scrutChk['verified']) {
-                throw new RuntimeException($scrutChk['reason']);
+            $activeTransfer = CourtTransferService::getActiveTransferForBundle($pdo, (int) $item['bundle_id']);
+        }
+
+        if ($srcTypeCode === 'SCRUTINY') {
+            if ($entityKind === 'DOCUMENT' && $activeTransfer !== null) {
+                throw new RuntimeException('Individual document QR movement is not allowed during an active court transfer.');
+            }
+            if ($activeTransfer === null) {
+                if (!class_exists('ScrutinyService', false)) {
+                    require_once __DIR__ . '/ScrutinyService.php';
+                }
+                $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
+                if (!$scrutChk['verified']) {
+                    throw new RuntimeException($scrutChk['reason']);
+                }
+            } else {
+                $tStatus = (string) $activeTransfer['transfer_status'];
+                if (!in_array($tStatus, ['READY_FOR_COURT_TRANSFER', 'TRANSFER_VERIFIED'], true)) {
+                    throw new RuntimeException('Complete the current transfer step before dispatching (' . CourtTransferService::statusLabel($tStatus) . ').');
+                }
             }
         }
         if ($srcTypeCode === 'BENCH_CLERK') {
             if ($entityKind === 'CASE_BUNDLE') {
+                if ($activeTransfer !== null) {
+                    throw new RuntimeException('An active court transfer already exists for this physical bundle.');
+                }
                 if (!class_exists('BenchClerkService', false)) {
                     require_once __DIR__ . '/BenchClerkService.php';
                 }
@@ -395,6 +461,9 @@ final class WorkflowValidationService
         }
 
         if ($destMode === 'OTHER') {
+            if ($activeTransfer !== null) {
+                throw new RuntimeException('External Other destination cannot be used to bypass an active court transfer workflow.');
+            }
             $otherClean = Validator::cleanString((string) ($input['other_destination_text'] ?? ''), 255);
             $otherText = $otherClean === '' ? null : $otherClean;
             $purposeStmt = $pdo->prepare("SELECT purpose_id FROM movement_purposes WHERE purpose_code = 'OTHER_EXTERNAL_DISPATCH' AND is_active = TRUE LIMIT 1");
@@ -445,7 +514,7 @@ final class WorkflowValidationService
         }
 
         $secStmt = $pdo->prepare(
-            "SELECT s.section_id, s.court_id, s.section_code, s.section_name, s.steno_division, s.scope_level, s.is_active,
+            "SELECT s.section_id, s.court_id, s.section_code, s.section_name, s.scope_level, s.is_active,
                     st.section_type_id, st.type_code, st.type_name
              FROM sections s
              JOIN section_types st ON st.section_type_id = s.section_type_id
@@ -490,14 +559,29 @@ final class WorkflowValidationService
             if ($entityKind === 'DOCUMENT') {
                 $allowedRuleCodes = ['BENCH_TO_COPY_DOCUMENT'];
             } elseif (($secRow['type_code'] ?? '') === 'STENO') {
-                $destDiv = strtoupper((string) ($secRow['steno_division'] ?? ''));
-                $allowedRuleCodes = [$destDiv === 'CRIME' ? 'BENCH_TO_STENO_CRIME' : 'BENCH_TO_STENO_CIVIL'];
+                $allowedRuleCodes = ['BENCH_TO_STENO'];
+            } elseif (($secRow['type_code'] ?? '') === 'SCRUTINY') {
+                if ($courtId !== (int) $actor['court_id']) {
+                    throw new RuntimeException('Direct cross-court Bench Clerk transfer is prohibited. Route through your court Scrutiny (Sheristadar) Section.');
+                }
+                CourtTransferService::assertCompleteBundleForCourtTransfer($pdo, (int) $item['case_id'], (int) $item['bundle_id'], false);
+                $allowedRuleCodes = ['BENCH_TO_SCRUTINY_TRANSFER'];
             } else {
                 $allowedRuleCodes = ['BENCH_TO_COURTHALL'];
             }
+        } elseif ($srcTypeCode === 'SCRUTINY') {
+            if ($activeTransfer !== null && (string) $activeTransfer['transfer_status'] === 'READY_FOR_COURT_TRANSFER') {
+                if ($courtId === (int) $actor['court_id']) {
+                    throw new InvalidArgumentException('Destination court must be different from the current sending court for inter-court transfer.');
+                }
+                CourtTransferService::validateTransferReason($input['transfer_reason'] ?? '');
+                CourtTransferService::assertCompleteBundleForCourtTransfer($pdo, (int) $item['case_id'], (int) $item['bundle_id'], false);
+                $allowedRuleCodes = ['SCRUTINY_TO_SCRUTINY_TRANSFER'];
+            } else {
+                $allowedRuleCodes = ['SCRUTINY_TO_BENCH'];
+            }
         } elseif ($srcTypeCode === 'STENO') {
-            $actorDiv = strtoupper((string) ($actor['steno_division'] ?? ''));
-            $allowedRuleCodes = [$actorDiv === 'CRIME' ? 'STENO_CRIME_TO_BENCH' : 'STENO_CIVIL_TO_BENCH'];
+            $allowedRuleCodes = ['STENO_TO_BENCH'];
         } elseif ($srcTypeCode === 'COURT_HALL') {
             $allowedRuleCodes = ['COURTHALL_TO_BENCH'];
         } elseif ($srcTypeCode === 'COPY') {
@@ -597,16 +681,6 @@ final class WorkflowValidationService
             }
         }
 
-        $secDisplayName = (string) $secRow['section_name'];
-        if (($secRow['type_code'] ?? '') === 'STENO') {
-            $div = strtoupper((string) ($secRow['steno_division'] ?? ''));
-            if ($div === 'CIVIL' && stripos($secDisplayName, 'civil') === false) {
-                $secDisplayName .= ' (Civil Judgement)';
-            } elseif ($div === 'CRIME' && stripos($secDisplayName, 'crime') === false && stripos($secDisplayName, 'criminal') === false) {
-                $secDisplayName .= ' (Criminal Questioning / Judgement)';
-            }
-        }
-
         return [
             'destination_type'           => 'INTERNAL',
             'destination_type_code'      => (string) $secRow['type_code'],
@@ -618,7 +692,7 @@ final class WorkflowValidationService
             'other_destination_text'     => null,
             'expected_return_section_id' => $expectedReturnSectionId,
             'expected_return_table_id'   => $expectedReturnTableId,
-            'destination_label'          => (string) $courtRow['court_name'] . ' — ' . $secDisplayName . $tableLabel,
+            'destination_label'          => (string) $courtRow['court_name'] . ' — ' . (string) $secRow['section_name'] . $tableLabel,
         ];
     }
 }

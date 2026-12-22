@@ -293,6 +293,25 @@ final class BenchClerkService
         }
 
         // No open temporary issue: verify whether an active Bench Clerk responsibility already exists
+        if (!class_exists('CourtTransferService', false)) {
+            require_once __DIR__ . '/CourtTransferService.php';
+        }
+        $activeTr = CourtTransferService::getActiveTransferForBundle($pdo, $bundleId);
+        if ($activeTr !== null) {
+            if (
+                (string) $activeTr['transfer_status'] !== 'IN_TRANSIT_TO_BENCH_CLERK'
+                || (int) ($activeTr['bench_dispatch_movement_id'] ?? 0) !== (int) $movement['movement_id']
+                || (int) ($activeTr['to_court_id'] ?? 0) !== (int) $actor['court_id']
+            ) {
+                return [
+                    'ok'            => false,
+                    'reason'        => 'Receipt denied: active court transfer is not yet dispatched to this Bench Clerk.',
+                    'is_return'     => false,
+                    'open_issue_id' => null,
+                ];
+            }
+        }
+
         $cbaStmt = $pdo->prepare(
             'SELECT bench_assignment_id, bench_section_id, bench_table_id
              FROM case_bench_assignments
@@ -371,6 +390,16 @@ final class BenchClerkService
         $activeCba = $cbaStmt->fetch();
 
         if ($activeCba === false) {
+            if (!class_exists('CourtTransferService', false)) {
+                require_once __DIR__ . '/CourtTransferService.php';
+            }
+            $activeTr = CourtTransferService::getActiveTransferForBundle($pdo, $bundleId, true);
+            $isTransferAssignment = $activeTr !== null;
+            $assignmentReason = $isTransferAssignment ? 'INTER_COURT_TRANSFER' : 'INITIAL_BENCH_RECEIPT';
+            $assignmentNotes = $isTransferAssignment
+                ? ('Inter-court transfer Bench Clerk working custody assignment (' . ($activeTr['transfer_reference'] ?? '') . ') at ' . $actor['scope_label'])
+                : ('Initial Bench Clerk working custody assignment on Scrutiny receipt at ' . $actor['scope_label']);
+
             $insCba = $pdo->prepare(
                 "INSERT INTO case_bench_assignments (
                     case_id, bundle_id, court_id, bench_section_id, bench_table_id,
@@ -378,7 +407,7 @@ final class BenchClerkService
                     is_active, notes
                  ) VALUES (
                     :cid, :bid, :courtid, :secid, :tblid,
-                    'INITIAL_BENCH_RECEIPT', :rid, :staffid, :userid,
+                    :reason, :rid, :staffid, :userid,
                     TRUE, :notes
                  )
                  RETURNING bench_assignment_id"
@@ -388,10 +417,11 @@ final class BenchClerkService
             $insCba->bindValue(':courtid', (int) $actor['court_id'], PDO::PARAM_INT);
             $insCba->bindValue(':secid', (int) $actor['section_id'], PDO::PARAM_INT);
             $insCba->bindValue(':tblid', $actor['table_id'], $actor['table_id'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+            $insCba->bindValue(':reason', $assignmentReason, PDO::PARAM_STR);
             $insCba->bindValue(':rid', $receiptId, PDO::PARAM_INT);
             $insCba->bindValue(':staffid', (int) $actor['staff_id'], PDO::PARAM_INT);
             $insCba->bindValue(':userid', (int) $actor['user_id'], PDO::PARAM_INT);
-            $insCba->bindValue(':notes', 'Initial Bench Clerk working custody assignment on Scrutiny receipt at ' . $actor['scope_label'], PDO::PARAM_STR);
+            $insCba->bindValue(':notes', $assignmentNotes, PDO::PARAM_STR);
             $insCba->execute();
             $baId = (int) $insCba->fetchColumn();
 
@@ -422,6 +452,7 @@ final class BenchClerkService
                     'scope'                 => $actor['scope_label'],
                     'case_id'               => $caseId,
                     'permanent_case_number' => (string) $bRow['permanent_case_number'],
+                    'assignment_reason'     => $assignmentReason,
                     'bench_section_id'      => (int) $actor['section_id'],
                     'bench_table_id'        => $actor['table_id'],
                     'receipt_id'            => $receiptId,
@@ -429,6 +460,10 @@ final class BenchClerkService
                 ],
                 $ip
             );
+
+            if ($isTransferAssignment) {
+                CourtTransferService::completeOnBenchReceiptInTx($pdo, $actor, $bRow, $mvRow, $receiptId, $baId, $ip);
+            }
 
             return [
                 'is_return'           => false,
@@ -683,7 +718,7 @@ final class BenchClerkService
                 'temporary_issues',
                 (string) $ti['temporary_issue_id'],
                 ['issue_status' => 'OUTBOUND_IN_TRANSIT'],
-                $destRecAuditData + ['steno_division' => $actor['steno_division'] ?? null],
+                $destRecAuditData,
                 $ip
             );
         }
@@ -783,7 +818,7 @@ final class BenchClerkService
                 'temporary_issues',
                 (string) $ti['temporary_issue_id'],
                 ['issue_status' => 'RECEIVED_AT_DESTINATION'],
-                $retAuditData + ['steno_division' => $actor['steno_division'] ?? null],
+                $retAuditData,
                 $ip
             );
         }
@@ -1128,7 +1163,7 @@ final class BenchClerkService
         $dataSql = "SELECT ti.*, c.permanent_case_number, c.temporary_case_number,
                            cb.bundle_reference_number, cb.current_movement_status,
                            mp.purpose_name,
-                           dcrt.court_name AS dest_court_name, dsec.section_name AS dest_section_name, dsec.steno_division AS dest_steno_division, dtbl.table_name AS dest_table_name,
+                           dcrt.court_name AS dest_court_name, dsec.section_name AS dest_section_name, dtbl.table_name AS dest_table_name,
                            ccrt.court_name AS cur_court_name, csec.section_name AS cur_section_name, ctbl.table_name AS cur_table_name,
                            ist.full_name AS issued_by_name
                     $fromSql
@@ -1145,15 +1180,9 @@ final class BenchClerkService
         $rows = $stmt->fetchAll();
 
         foreach ($rows as &$r) {
-            $destSecName = (string) ($r['dest_section_name'] ?? 'External / Other');
-            if (($r['destination_section_type_code'] ?? '') === 'STENO' && !empty($r['dest_steno_division'])) {
-                $destSecName .= $r['dest_steno_division'] === 'CRIME'
-                    ? ' (Criminal Questioning / Judgement)'
-                    : ' (Civil Judgement)';
-            }
             $r['destination_label'] = CustodyService::buildLocationLabel(
                 $r['dest_court_name'] ?? null,
-                $destSecName,
+                (string) ($r['dest_section_name'] ?? 'External / Other'),
                 $r['dest_table_name'] ?? null
             );
             $r['current_location_label'] = CustodyService::buildLocationLabel(
@@ -1265,7 +1294,7 @@ final class BenchClerkService
 
         $tiStmt = $pdo->prepare(
             "SELECT ti.*, mp.purpose_name,
-                    dcrt.court_name AS dest_court_name, dsec.section_name AS dest_section_name, dsec.steno_division AS dest_steno_division, dtbl.table_name AS dest_table_name,
+                    dcrt.court_name AS dest_court_name, dsec.section_name AS dest_section_name, dtbl.table_name AS dest_table_name,
                     ist.full_name AS issued_by_name,
                     rsec.section_name AS resp_section_name, rtbl.table_name AS resp_table_name
              FROM temporary_issues ti
@@ -1282,15 +1311,9 @@ final class BenchClerkService
         $tiStmt->execute([':cid' => $caseId]);
         $tempIssues = $tiStmt->fetchAll();
         foreach ($tempIssues as &$ti) {
-            $tiDestSecName = (string) ($ti['dest_section_name'] ?? 'External');
-            if (($ti['destination_section_type_code'] ?? '') === 'STENO' && !empty($ti['dest_steno_division'])) {
-                $tiDestSecName .= $ti['dest_steno_division'] === 'CRIME'
-                    ? ' (Criminal Questioning / Judgement)'
-                    : ' (Civil Judgement)';
-            }
             $ti['destination_label'] = CustodyService::buildLocationLabel(
                 $ti['dest_court_name'] ?? null,
-                $tiDestSecName,
+                (string) ($ti['dest_section_name'] ?? 'External'),
                 $ti['dest_table_name'] ?? null
             );
             $ti['expected_return_label'] = CustodyService::buildLocationLabel(

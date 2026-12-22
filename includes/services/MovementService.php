@@ -15,6 +15,7 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath((string
 
 require_once __DIR__ . '/QrScannerService.php';
 require_once __DIR__ . '/CopyDocumentService.php';
+require_once __DIR__ . '/CourtTransferService.php';
 
 final class MovementService
 {
@@ -171,14 +172,27 @@ final class MovementService
                     throw new RuntimeException($sealChk['reason']);
                 }
             } elseif (($actor['section_type_code'] ?? '') === 'SCRUTINY') {
-                $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
-                if (!$scrutChk['verified']) {
-                    $incompleteScrutinyAudit = [
-                        'teid'      => $teId,
-                        'kind'      => $kind,
-                        'item_ref'  => $itemRef,
-                    ];
-                    throw new RuntimeException($scrutChk['reason']);
+                $activeTrForScrut = ($kind === 'CASE_BUNDLE' && !empty($item['bundle_id']))
+                    ? CourtTransferService::getActiveTransferForBundle($pdo, (int) $item['bundle_id'], true)
+                    : null;
+                if ($activeTrForScrut === null) {
+                    $scrutChk = ScrutinyService::checkBundleVerifiedForScrutinyDispatch($pdo, $actor, $item);
+                    if (!$scrutChk['verified']) {
+                        $incompleteScrutinyAudit = [
+                            'teid'      => $teId,
+                            'kind'      => $kind,
+                            'item_ref'  => $itemRef,
+                        ];
+                        throw new RuntimeException($scrutChk['reason']);
+                    }
+                }
+            }
+
+            // Prevent independent document dispatch while its parent bundle is in an active court transfer
+            if ($kind === 'DOCUMENT' && !empty($item['bundle_id'])) {
+                $parentActiveTr = CourtTransferService::getActiveTransferForBundle($pdo, (int) $item['bundle_id'], true);
+                if ($parentActiveTr !== null) {
+                    throw new RuntimeException('Cannot dispatch an individual document while its parent bundle is in an active court transfer (' . ($parentActiveTr['transfer_reference'] ?? '') . ').');
                 }
             }
 
@@ -227,10 +241,23 @@ final class MovementService
             }
 
             if ($kind === 'CASE_BUNDLE' && $dest['destination_type'] === 'INTERNAL') {
-                if (($actor['section_type_code'] ?? '') === 'BENCH_CLERK') {
-                    BenchClerkService::recordTemporaryIssueOnDispatchInTx($pdo, $actor, $item, $dest, $movementId, $remarks, $ip);
-                } elseif (in_array((string) ($actor['section_type_code'] ?? ''), ['COURT_HALL', 'STENO'], true)) {
+                $srcType = (string) ($actor['section_type_code'] ?? '');
+                $ruleCode = (string) ($dest['rule_code'] ?? '');
+                if ($srcType === 'BENCH_CLERK') {
+                    if ($ruleCode === 'BENCH_TO_SCRUTINY_TRANSFER') {
+                        CourtTransferService::initiateFromBenchDispatchInTx($pdo, $actor, $item, $dest, $movementId, $remarks, $ip);
+                    } else {
+                        BenchClerkService::recordTemporaryIssueOnDispatchInTx($pdo, $actor, $item, $dest, $movementId, $remarks, $ip);
+                    }
+                } elseif (in_array($srcType, ['COURT_HALL', 'STENO'], true)) {
                     BenchClerkService::handleTemporaryReturnDispatchInTx($pdo, $actor, $item, $dest, $movementId, $ip);
+                } elseif ($srcType === 'SCRUTINY') {
+                    if ($ruleCode === 'SCRUTINY_TO_SCRUTINY_TRANSFER') {
+                        $tReason = (string) ($input['transfer_reason'] ?? '');
+                        CourtTransferService::handleIntercourtDispatchInTx($pdo, $actor, $item, $dest, $movementId, $tReason, $ip);
+                    } elseif ($ruleCode === 'SCRUTINY_TO_BENCH') {
+                        CourtTransferService::handleTransferBenchDispatchInTx($pdo, $actor, $item, $dest, $movementId, $ip);
+                    }
                 }
             } elseif ($kind === 'DOCUMENT' && $dest['destination_type'] === 'INTERNAL') {
                 if (($actor['section_type_code'] ?? '') === 'BENCH_CLERK') {
@@ -581,10 +608,14 @@ final class MovementService
                 $isTempDestReceiver = in_array((string) ($actor['section_type_code'] ?? ''), ['COURT_HALL', 'STENO'], true);
                 $benchReceiptInfo = ['is_return' => false];
 
+                $scrutinyTransferHandled = false;
                 if ($isBenchReceiver) {
                     $benchReceiptInfo = BenchClerkService::handleBenchClerkBundleReceiptInTx($pdo, $actor, $bRow, $mv, $receiptId, $ip);
                 } elseif ($isTempDestReceiver) {
                     BenchClerkService::handleTemporaryDestinationReceiptInTx($pdo, $actor, $bRow, $movementId, $receiptId, $ip);
+                } elseif ($isScrutinyReceiver) {
+                    $trRes = CourtTransferService::handleScrutinyReceiptInTx($pdo, $actor, $bRow, $mv, $receiptId, $ip);
+                    $scrutinyTransferHandled = $trRes['handled'];
                 }
                 if ($isSealingReceiver) {
                     $updB = $pdo->prepare(
@@ -599,7 +630,7 @@ final class MovementService
                              updated_by = :uby
                          WHERE bundle_id = :bid"
                     );
-                } elseif ($isScrutinyReceiver && empty($bRow['permanent_case_number'])) {
+                } elseif ($isScrutinyReceiver && !$scrutinyTransferHandled && empty($bRow['permanent_case_number'])) {
                     $updB = $pdo->prepare(
                         "UPDATE case_bundles
                          SET current_section_id = :csid,

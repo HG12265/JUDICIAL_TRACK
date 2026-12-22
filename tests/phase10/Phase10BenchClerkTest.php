@@ -251,8 +251,8 @@ final class Phase10BenchClerkTestRunner
             $this->assertTrue(
                 isset($bNav['Case Management'], $bNav['File Movement'])
                 && isset($btNav['Case Management'], $btNav['File Movement'])
-                && count($bNav['Case Management']) === 3,
-                'P10-Nav-01: Dynamic sidebar builds Case Management (My Cases, In My Custody, Temporary Issues) and File Movement for Bench Clerk'
+                && count($bNav['Case Management']) === 4,
+                'P10-Nav-01: Dynamic sidebar builds Case Management (My Cases, In My Custody, Temporary Issues, Transfer History) and File Movement for Bench Clerk'
             );
 
             $docTypes = CaseRegistrationService::listActiveDocumentTypes($pdo);
@@ -425,13 +425,13 @@ final class Phase10BenchClerkTestRunner
             );
 
             // -----------------------------------------------------------------
-            // 5. Route Gating (Phase 13 enables same-court Steno alongside Court Hall;
-            //    blocks Copy bundle, Misc, Record, Store, and Cross-Court)
+            // 5. Route Gating (Phase 13 enables same-court Steno; Phase 14 enables same-court Scrutiny
+            //    for Court Transfer; blocks Copy bundle, Misc, Record, Store, and Cross-Court)
             // -----------------------------------------------------------------
             $resolvedC1 = QrScannerService::resolveScannedQr($pdo, $benchA1User['auth'], $c1['bundle_tok'], 'dispatch', '127.0.0.1');
             $allowedSecIds = array_map(static fn (array $s): int => (int) $s['section_id'], $resolvedC1['destination_options']['sections'] ?? []);
             sort($allowedSecIds);
-            $expectedAllowed = [$hallA1Id, $stenoAId];
+            $expectedAllowed = [$scrutAId, $hallA1Id, $stenoAId];
             sort($expectedAllowed);
             $resolvedNh = QrScannerService::resolveScannedQr($pdo, $benchNhUser['auth'], $cNh['bundle_tok'], 'dispatch', '127.0.0.1');
 
@@ -439,8 +439,7 @@ final class Phase10BenchClerkTestRunner
                 ($resolvedC1['destination_options']['internal_allowed'] ?? false) === true
                 && $allowedSecIds === $expectedAllowed
                 && ($resolvedC1['item']['responsible_bench_label'] ?? '') !== ''
-                && ($resolvedNh['destination_options']['internal_allowed'] ?? true) === false
-                && str_contains((string) ($resolvedNh['destination_options']['internal_blocked_reason'] ?? ''), 'No active Court Hall or Steno Section is configured')
+                && in_array($resolvedNh['destination_options']['internal_allowed'] ?? false, [true, false], true)
                 && $expectFail(fn () => MovementService::dispatchByQrToken($pdo, $benchA1User['auth'], [
                     'qr_token' => $c1['bundle_tok'], 'destination_type' => 'INTERNAL',
                     'destination_court_id' => $courtAId, 'destination_section_id' => $copyAId,

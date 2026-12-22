@@ -13,6 +13,7 @@ require_once dirname(__DIR__) . '/includes/services/SealingService.php';
 require_once dirname(__DIR__) . '/includes/services/ScrutinyService.php';
 require_once dirname(__DIR__) . '/includes/services/BenchClerkService.php';
 require_once dirname(__DIR__) . '/includes/services/CopyDocumentService.php';
+require_once dirname(__DIR__) . '/includes/services/CourtTransferService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -49,16 +50,11 @@ $typeCapabilities = [
 $typeCode = (string) ($section['type_code'] ?? '');
 $sealStats = $typeCode === 'SEALING' ? SealingService::getSealingDashboardStats($pdo, $authUser) : null;
 $scrutStats = $typeCode === 'SCRUTINY' ? ScrutinyService::getScrutinyDashboardStats($pdo, $authUser) : null;
+$scrutTransferStats = $typeCode === 'SCRUTINY' ? CourtTransferService::getScrutinyTransferStats($pdo, $authUser) : null;
 $benchStats = $typeCode === 'BENCH_CLERK' ? BenchClerkService::getBenchClerkDashboardStats($pdo, $authUser) : null;
 $copyStats = $typeCode === 'COPY' ? CopyDocumentService::getCopyDashboardStats($pdo, $authUser) : null;
 $isCourtHall = $typeCode === 'COURT_HALL';
 $isSteno = $typeCode === 'STENO';
-$stenoDivision = $isSteno ? ($section['steno_division'] ?? null) : null;
-$stenoDivisionLabel = $isSteno ? match (strtoupper((string) ($stenoDivision ?? ''))) {
-    'CIVIL' => 'Civil Steno — Civil Judgement',
-    'CRIME' => 'Crime Steno — Criminal Questioning / Judgement',
-    default => 'Steno Section',
-} : '';
 $isWorkflowStage = in_array($typeCode, ['SEALING', 'SCRUTINY', 'BENCH_CLERK', 'COURT_HALL', 'COPY', 'STENO'], true);
 $readinessText = $typeCapabilities[$typeCode] ?? 'Configured section workspace ready for future operational modules.';
 
@@ -72,7 +68,7 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
         <p class="page-subtitle">
             <?= e($section['court_name'] ?? $active['court_name']) ?> &middot;
             <span class="mono"><?= e($section['section_code'] ?? $active['section_code']) ?></span> &middot;
-            Type: <?= e($section['type_name'] ?? '') ?><?php if ($isSteno && $stenoDivisionLabel !== ''): ?> &middot; Division: <strong><?= e($stenoDivisionLabel) ?></strong><?php endif; ?>
+            Type: <?= e($section['type_name'] ?? '') ?>
         </p>
     </div>
     <div class="table-actions">
@@ -193,6 +189,37 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
             </div>
         </div>
     </section>
+
+    <section class="panel" aria-labelledby="scrutiny-transfers-panel-title">
+        <div class="panel-header">
+            <h2 class="panel-title" id="scrutiny-transfers-panel-title">Court Transfers</h2>
+            <a class="btn btn-secondary btn-sm" href="/transfers/index.php">Transfer History</a>
+        </div>
+        <div class="panel-body">
+            <div class="stats-grid" style="margin-bottom: 0;">
+                <article class="stat-card">
+                    <div class="stat-label">Ready for Court Transfer</div>
+                    <div class="stat-value"><?= e($scrutTransferStats['ready_for_transfer'] ?? 0) ?></div>
+                    <div class="stat-note"><a href="/scrutiny/transfers.php?queue=READY">Open queue</a></div>
+                </article>
+                <article class="stat-card">
+                    <div class="stat-label">Incoming Court Transfers</div>
+                    <div class="stat-value"><?= e($scrutTransferStats['incoming_transfers'] ?? 0) ?></div>
+                    <div class="stat-note"><a href="/movement/incoming.php">Receive (QR)</a></div>
+                </article>
+                <article class="stat-card">
+                    <div class="stat-label">Pending Transfer Verification</div>
+                    <div class="stat-value"><?= e($scrutTransferStats['pending_verification'] ?? 0) ?></div>
+                    <div class="stat-note"><a href="/scrutiny/transfers.php?queue=PENDING_VERIFICATION">Verify bundles</a></div>
+                </article>
+                <article class="stat-card">
+                    <div class="stat-label">Verified Transfers Ready</div>
+                    <div class="stat-value"><?= e($scrutTransferStats['verified_ready'] ?? 0) ?></div>
+                    <div class="stat-note"><a href="/scrutiny/transfers.php?queue=VERIFIED">Dispatch to Bench</a></div>
+                </article>
+            </div>
+        </div>
+    </section>
 <?php elseif ($benchStats !== null): ?>
     <section class="stats-grid" aria-label="Bench Clerk Summary">
         <article class="stat-card">
@@ -296,11 +323,11 @@ WorkspaceLayout::begin('Section Staff Dashboard', 'dashboard', $authUser, Worksp
     <section class="panel" aria-labelledby="section-extension-title">
         <div class="panel-header">
             <h2 class="panel-title" id="section-extension-title">Physical File Movement</h2>
-            <span class="badge badge-gold"><?= $isSteno ? e(strtoupper((string) ($stenoDivision ?: 'STENO')) . ' STENO TRACKING') : 'QR CUSTODY TRACKING' ?></span>
+            <span class="badge badge-gold"><?= $isSteno ? 'STENO TRACKING' : 'QR CUSTODY TRACKING' ?></span>
         </div>
         <div class="panel-body">
             <?php if ($isSteno): ?>
-                <p>Assigned Division: <strong><?= e($stenoDivisionLabel) ?></strong> &middot; Physical case bundle tracking only.</p>
+                <p>Physical case bundle tracking only.</p>
             <?php endif; ?>
             <p>Workflow: <strong>Receive</strong> (scan arriving bundle QR) &rarr; <strong>Hold in Current Custody</strong> &rarr; <strong>Dispatch</strong> (scan bundle QR back to the concerned Bench Clerk).</p>
             <div class="table-actions" style="margin-top: 10px;">

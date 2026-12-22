@@ -230,6 +230,13 @@ WorkspaceLayout::begin('Dispatch File / Document', 'mv_dispatch', $authUser, Wor
                             <label class="form-label" for="destination_table_id">Destination Work Table (Optional)</label>
                             <select class="form-select" id="destination_table_id" name="destination_table_id"></select>
                         </div>
+
+                        <div class="form-field form-field-full" id="jt-transfer-reason-box" hidden>
+                            <label class="form-label" for="transfer_reason">Transfer Reason <span class="form-required">*</span></label>
+                            <textarea class="form-textarea" id="transfer_reason" name="transfer_reason" rows="3" maxlength="1000"
+                                      placeholder="Enter mandatory reason for court-to-court transfer..."></textarea>
+                            <span class="form-help">Required when dispatching a case bundle to another court's Scrutiny (Sheristadar) Section.</span>
+                        </div>
                     </div>
 
                     <div id="jt-other-dest-box" class="form-field form-field-full" style="margin-bottom: 14px;" hidden>

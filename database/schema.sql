@@ -46,7 +46,6 @@ CREATE TABLE IF NOT EXISTS sections (
     section_name    VARCHAR(120) NOT NULL,
     scope_level     VARCHAR(20) NOT NULL CHECK (scope_level IN ('DISTRICT', 'COURT')),
     scope_court_key VARCHAR(20) GENERATED ALWAYS AS (COALESCE(court_id::TEXT, 'DISTRICT')) STORED,
-    steno_division  VARCHAR(20) NULL CHECK (steno_division IS NULL OR steno_division IN ('CIVIL', 'CRIME')),
     is_active       BOOLEAN     NOT NULL DEFAULT TRUE,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -566,21 +565,30 @@ CREATE TABLE IF NOT EXISTS court_transfers (
     transfer_id                  BIGSERIAL PRIMARY KEY,
     case_id                      BIGINT       NOT NULL REFERENCES cases(case_id) ON DELETE RESTRICT,
     from_court_id                SMALLINT     NOT NULL REFERENCES courts(court_id) ON DELETE RESTRICT,
-    to_court_id                  SMALLINT     NOT NULL REFERENCES courts(court_id) ON DELETE RESTRICT,
+    to_court_id                  SMALLINT     NULL REFERENCES courts(court_id) ON DELETE RESTRICT,
     sending_scrutiny_section_id  BIGINT       NOT NULL REFERENCES sections(section_id) ON DELETE RESTRICT,
-    receiving_scrutiny_section_id BIGINT      NOT NULL REFERENCES sections(section_id) ON DELETE RESTRICT,
+    receiving_scrutiny_section_id BIGINT      NULL REFERENCES sections(section_id) ON DELETE RESTRICT,
     movement_id                  BIGINT       NULL UNIQUE REFERENCES movements(movement_id) ON DELETE RESTRICT,
-    transfer_order_reference     VARCHAR(150) NOT NULL,
-    authorising_authority        VARCHAR(150) NOT NULL,
-    transfer_status              VARCHAR(30)  NOT NULL DEFAULT 'INITIATED'
-        CHECK (transfer_status IN ('INITIATED', 'IN_TRANSIT', 'ACKNOWLEDGED', 'REJECTED', 'CANCELLED')),
+    transfer_order_reference     VARCHAR(150) NULL,
+    authorising_authority        VARCHAR(150) NULL,
+    transfer_status              VARCHAR(40)  NOT NULL DEFAULT 'INITIATED'
+        CHECK (transfer_status IN (
+            'INITIATED', 'IN_TRANSIT_TO_SOURCE_SCRUTINY', 'READY_FOR_COURT_TRANSFER',
+            'IN_TRANSIT_TO_DESTINATION_COURT', 'PENDING_TRANSFER_VERIFICATION',
+            'DISCREPANCY_RECORDED', 'TRANSFER_VERIFIED', 'IN_TRANSIT_TO_BENCH_CLERK',
+            'COMPLETED', 'IN_TRANSIT', 'ACKNOWLEDGED', 'REJECTED', 'CANCELLED'
+        )),
     initiated_by_staff_id        BIGINT       NOT NULL REFERENCES staff(staff_id) ON DELETE RESTRICT,
     initiated_at                 TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     acknowledged_by_staff_id     BIGINT       NULL REFERENCES staff(staff_id) ON DELETE RESTRICT,
     acknowledged_at              TIMESTAMPTZ  NULL,
     remarks                      TEXT         NULL,
-    CONSTRAINT chk_court_transfers_distinct_courts CHECK (from_court_id <> to_court_id)
+    CONSTRAINT chk_court_transfers_distinct_courts CHECK (to_court_id IS NULL OR from_court_id <> to_court_id)
 );
+-- Phase 14 (025_phase14_intercourt_bundle_transfer.sql) extends court_transfers with
+-- transfer_reference, bundle_id, transfer_reason, movement/receipt linkage, verification &
+-- completion timestamps, and adds immutable court_transfer_verifications,
+-- court_transfer_document_checks, and court_transfer_discrepancies tables.
 
 
 -- =========================================================================

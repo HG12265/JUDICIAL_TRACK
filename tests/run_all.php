@@ -29,6 +29,7 @@ require_once $root . '/tests/phase10/Phase10BenchClerkTest.php';
 require_once $root . '/tests/phase11/Phase11MovementOnlyCorrectionTest.php';
 require_once $root . '/tests/phase12/Phase12CopySectionTest.php';
 require_once $root . '/tests/phase13/Phase13StenoMovementTest.php';
+require_once $root . '/tests/phase14/Phase14CourtTransferTest.php';
 
 $homeRunner = new HomepageRegressionRunner($root);
 $homeExit = $homeRunner->run();
@@ -85,4 +86,8 @@ echo PHP_EOL;
 $p13Runner = new Phase13StenoMovementTestRunner($root);
 $p13Exit = $p13Runner->run();
 
-exit(($homeExit === 0 && $dbExit === 0 && $p3Exit === 0 && $p4Exit === 0 && $p5Exit === 0 && $p6Exit === 0 && $p7Exit === 0 && $p8Exit === 0 && $p9Exit === 0 && $p10Exit === 0 && $p11Exit === 0 && $p12Exit === 0 && $p13Exit === 0) ? 0 : 1);
+echo PHP_EOL;
+$p14Runner = new Phase14CourtTransferTestRunner($root);
+$p14Exit = $p14Runner->run();
+
+exit(($homeExit === 0 && $dbExit === 0 && $p3Exit === 0 && $p4Exit === 0 && $p5Exit === 0 && $p6Exit === 0 && $p7Exit === 0 && $p8Exit === 0 && $p9Exit === 0 && $p10Exit === 0 && $p11Exit === 0 && $p12Exit === 0 && $p13Exit === 0 && $p14Exit === 0) ? 0 : 1);

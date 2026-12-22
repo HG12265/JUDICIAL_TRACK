@@ -92,8 +92,11 @@
         sections.forEach(function (s) {
             var opt = document.createElement('option');
             opt.value = String(s.section_id);
-            var divSuffix = s.steno_division_label ? ' [' + s.steno_division_label + ']' : '';
-            opt.textContent = s.section_name + divSuffix + ' (' + s.section_code + ')';
+            var suffix = '';
+            if (s.type_code === 'SCRUTINY' && (!destOptionsData || destOptionsData.transfer_mode !== 'INTERCOURT_DISPATCH')) {
+                suffix = ' — Court Transfer';
+            }
+            opt.textContent = s.section_name + suffix + ' (' + s.section_code + ')';
             if (prefillSectionId && String(s.section_id) === String(prefillSectionId)) {
                 opt.selected = true;
             }
@@ -110,6 +113,22 @@
         }
         var internalRadio = document.querySelector('input[name="destination_type"][value="INTERNAL"]');
         var otherRadio = document.querySelector('input[name="destination_type"][value="OTHER"]');
+
+        var trReasonBox = document.getElementById('jt-transfer-reason-box');
+        var trReasonEl = document.getElementById('transfer_reason');
+        var isIntercourt = !!(options && options.transfer_mode === 'INTERCOURT_DISPATCH');
+        if (trReasonBox && trReasonEl) {
+            trReasonBox.hidden = !isIntercourt;
+            trReasonEl.required = isIntercourt;
+            if (!isIntercourt) {
+                trReasonEl.value = '';
+            }
+        }
+        if (otherRadio && isIntercourt) {
+            otherRadio.disabled = true;
+        } else if (otherRadio) {
+            otherRadio.disabled = false;
+        }
 
         if (!options || !options.internal_allowed) {
             if (internalBlockedEl) {
@@ -294,6 +313,13 @@
                 }
                 addMetaRow('Last Verified Physical Custody', item.custody_label || '—');
                 addMetaRow('Current Movement Status', item.current_movement_status || '—');
+                if (payload.active_transfer) {
+                    var atr = payload.active_transfer;
+                    addMetaRow('Court Transfer', (atr.transfer_reference || 'Active Transfer') + ' — ' + (atr.transfer_status_label || atr.transfer_status));
+                    if (atr.transfer_reason) {
+                        addMetaRow('Transfer Reason', atr.transfer_reason);
+                    }
+                }
                 addMetaRow('Physical QR Label Verified', payload.label_affixed ? 'Confirmed Affixed' : 'Generated (Affix Pending)');
 
                 if (mode === 'receive' && payload.active_movement) {

@@ -13,6 +13,7 @@ require_once dirname(__DIR__) . '/includes/services/SealingService.php';
 require_once dirname(__DIR__) . '/includes/services/ScrutinyService.php';
 require_once dirname(__DIR__) . '/includes/services/BenchClerkService.php';
 require_once dirname(__DIR__) . '/includes/services/CopyDocumentService.php';
+require_once dirname(__DIR__) . '/includes/services/CourtTransferService.php';
 require_once dirname(__DIR__) . '/includes/workspace/WorkspaceNav.php';
 require_once dirname(__DIR__) . '/includes/layout/WorkspaceLayout.php';
 
@@ -35,14 +36,9 @@ $isBenchTable = $sectionTypeCode === 'BENCH_CLERK';
 $isHallTable = $sectionTypeCode === 'COURT_HALL';
 $isCopyTable = $sectionTypeCode === 'COPY';
 $isStenoTable = $sectionTypeCode === 'STENO';
-$stenoDivision = $isStenoTable ? ($table['steno_division'] ?? ($active['steno_division'] ?? null)) : null;
-$stenoDivisionLabel = $isStenoTable ? match (strtoupper((string) ($stenoDivision ?? ''))) {
-    'CIVIL' => 'Civil Steno — Civil Judgement',
-    'CRIME' => 'Crime Steno — Criminal Questioning / Judgement',
-    default => 'Steno Section',
-} : '';
 $sealStats = $isSealingTable ? SealingService::getSealingDashboardStats($pdo, $authUser) : null;
 $scrutStats = $isScrutinyTable ? ScrutinyService::getScrutinyDashboardStats($pdo, $authUser) : null;
+$scrutTransferStats = $isScrutinyTable ? CourtTransferService::getScrutinyTransferStats($pdo, $authUser) : null;
 $benchStats = $isBenchTable ? BenchClerkService::getBenchClerkDashboardStats($pdo, $authUser) : null;
 $copyStats = $isCopyTable ? CopyDocumentService::getCopyDashboardStats($pdo, $authUser) : null;
 
@@ -55,7 +51,7 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
         <h1 class="page-title"><?= e($table['table_name'] ?? $active['table_name']) ?></h1>
         <p class="page-subtitle">
             <?= e($table['court_name'] ?? $active['court_name']) ?> &middot;
-            <?= e($table['section_name'] ?? $active['section_name']) ?><?php if ($isStenoTable && $stenoDivisionLabel !== ''): ?> &middot; <strong><?= e($stenoDivisionLabel) ?></strong><?php endif; ?> &middot;
+            <?= e($table['section_name'] ?? $active['section_name']) ?> &middot;
             Table Code: <span class="mono"><?= e($table['table_code'] ?? $active['table_code']) ?></span>
         </p>
     </div>
@@ -135,6 +131,21 @@ WorkspaceLayout::begin('Work Table Dashboard', 'dashboard', $authUser, Workspace
             <div class="stat-value"><?= e($scrutStats['outgoing_in_transit_count']) ?></div>
             <div class="stat-note"><?= e($mvStats['dispatched_in_transit']) ?> active outgoing</div>
         </article>
+    </section>
+
+    <section class="panel" aria-labelledby="table-scrutiny-transfers-title">
+        <div class="panel-header">
+            <h2 class="panel-title" id="table-scrutiny-transfers-title">Court Transfers</h2>
+            <a class="btn btn-secondary btn-sm" href="/transfers/index.php">Transfer History</a>
+        </div>
+        <div class="panel-body">
+            <div class="stats-grid" style="margin-bottom: 0;">
+                <article class="stat-card"><div class="stat-label">Ready for Court Transfer</div><div class="stat-value"><?= e($scrutTransferStats['ready_for_transfer'] ?? 0) ?></div><div class="stat-note"><a href="/scrutiny/transfers.php?queue=READY">Open queue</a></div></article>
+                <article class="stat-card"><div class="stat-label">Incoming Court Transfers</div><div class="stat-value"><?= e($scrutTransferStats['incoming_transfers'] ?? 0) ?></div><div class="stat-note"><a href="/movement/incoming.php">Receive (QR)</a></div></article>
+                <article class="stat-card"><div class="stat-label">Pending Verification</div><div class="stat-value"><?= e($scrutTransferStats['pending_verification'] ?? 0) ?></div><div class="stat-note"><a href="/scrutiny/transfers.php?queue=PENDING_VERIFICATION">Verify</a></div></article>
+                <article class="stat-card"><div class="stat-label">Verified Ready</div><div class="stat-value"><?= e($scrutTransferStats['verified_ready'] ?? 0) ?></div><div class="stat-note"><a href="/scrutiny/transfers.php?queue=VERIFIED">Dispatch</a></div></article>
+            </div>
+        </div>
     </section>
 <?php elseif ($benchStats !== null): ?>
     <section class="stats-grid" aria-label="Bench Clerk Work Table Summary">

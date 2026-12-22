@@ -43,6 +43,7 @@ final class WorkspaceNav
                 ['key' => 'mv_incoming', 'label' => 'Incoming Files', 'href' => '/movement/incoming.php', 'icon' => '&#8615;'],
                 ['key' => 'mv_dispatched', 'label' => 'Dispatched Files', 'href' => '/movement/dispatched.php', 'icon' => '&#8613;'],
                 ['key' => 'mv_history', 'label' => 'Movement History', 'href' => '/movement/history.php', 'icon' => '&#8644;'],
+                ['key' => 'transfers', 'label' => 'Transfer History', 'href' => '/transfers/index.php', 'icon' => '&#8646;'],
             ];
             $groups['Monitoring'] = [
                 ['key' => 'activity', 'label' => 'Court Activity', 'href' => '/court/activity/index.php', 'icon' => '&#9776;'],
@@ -165,6 +166,17 @@ final class WorkspaceNav
         $mvGroup = self::buildSectionMovementGroup($authUser, $typeCode);
         $groups[$mvGroup['title']] = $mvGroup['items'];
 
+        if ($typeCode === 'SCRUTINY') {
+            $groups['Court Transfers'] = [
+                ['key' => 'tr_ready', 'label' => 'Ready for Court Transfer', 'href' => '/scrutiny/transfers.php?queue=READY', 'icon' => '&#8599;'],
+                ['key' => 'tr_pending', 'label' => 'Pending Transfer Verification', 'href' => '/scrutiny/transfers.php?queue=PENDING_VERIFICATION', 'icon' => '&#9744;'],
+                ['key' => 'tr_verified', 'label' => 'Verified Transfers', 'href' => '/scrutiny/transfers.php?queue=VERIFIED', 'icon' => '&#9745;'],
+                ['key' => 'transfers', 'label' => 'Transfer History', 'href' => '/transfers/index.php', 'icon' => '&#8646;'],
+            ];
+        } elseif ($typeCode === 'BENCH_CLERK') {
+            $groups['Case Management'][] = ['key' => 'transfers', 'label' => 'Transfer History', 'href' => '/transfers/index.php', 'icon' => '&#8646;'];
+        }
+
         if (AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS')) {
             $groups['Monitoring'] = [
                 ['key' => 'activity', 'label' => 'Section Activity', 'href' => '/section/activity.php', 'icon' => '&#9776;'],
@@ -215,6 +227,17 @@ final class WorkspaceNav
 
         $mvGroup = self::buildSectionMovementGroup($authUser, $typeCode);
         $groups[$mvGroup['title']] = $mvGroup['items'];
+
+        if ($typeCode === 'SCRUTINY') {
+            $groups['Court Transfers'] = [
+                ['key' => 'tr_ready', 'label' => 'Ready for Court Transfer', 'href' => '/scrutiny/transfers.php?queue=READY', 'icon' => '&#8599;'],
+                ['key' => 'tr_pending', 'label' => 'Pending Transfer Verification', 'href' => '/scrutiny/transfers.php?queue=PENDING_VERIFICATION', 'icon' => '&#9744;'],
+                ['key' => 'tr_verified', 'label' => 'Verified Transfers', 'href' => '/scrutiny/transfers.php?queue=VERIFIED', 'icon' => '&#9745;'],
+                ['key' => 'transfers', 'label' => 'Transfer History', 'href' => '/transfers/index.php', 'icon' => '&#8646;'],
+            ];
+        } elseif ($typeCode === 'BENCH_CLERK') {
+            $groups['Case Management'][] = ['key' => 'transfers', 'label' => 'Transfer History', 'href' => '/transfers/index.php', 'icon' => '&#8646;'];
+        }
 
         if (AccessControl::hasPermission($authUser, 'AUDIT_VIEW_REPORTS')) {
             $groups['Monitoring'] = [
