@@ -207,6 +207,200 @@ final class StaffQrPinAuthenticationTestRunner
                 $stmt->execute([':t1' => '%' . $rawToken . '%', ':t2' => '%' . $newRawToken . '%']);
                 $this->assert((int) $stmt->fetchColumn() === 0, 'Audit logs contain zero raw QR tokens or plaintext PINs');
             });
+
+            // 9. Authenticated HTTP integration test: Generate -> Print QR Card -> Enrol PIN -> QR+PIN Login
+            $this->test('SQR-09: HTTP end-to-end QR generate, print_qr.php valid SVG (200), PIN enrolment & QR login', function () use ($adminUserId, $staffUserId, $staffUsername, $staffPassword, $pdo) {
+                $adminUsername = (string) $pdo->query('SELECT username FROM users WHERE user_id = ' . (int) $adminUserId)->fetchColumn();
+                $port = random_int(19000, 19499);
+                $baseUrl = 'http://127.0.0.1:' . $port;
+                $env = getenv();
+                $env['JUDICIAL_TRACK_DB_PROFILE'] = 'test';
+                $proc = proc_open(
+                    [PHP_BINARY, '-S', '127.0.0.1:' . $port, $this->root . '/router.php'],
+                    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                    $pipes,
+                    $this->root,
+                    $env
+                );
+                $ready = false;
+                for ($i = 0; $i < 30; $i++) {
+                    $fp = @fsockopen('127.0.0.1', $port, $en, $es, 0.2);
+                    if (is_resource($fp)) { fclose($fp); $ready = true; break; }
+                    usleep(100000);
+                }
+                if (!$ready) {
+                    if (is_resource($proc)) { proc_terminate($proc); proc_close($proc); }
+                    throw new RuntimeException('Built-in PHP server failed to start for SQR-09.');
+                }
+
+                $http = static function (string $url, ?array $post, string &$ck): array {
+                    $ch = curl_init($url);
+                    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+                    curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+                    if ($ck !== '') { curl_setopt($ch, CURLOPT_COOKIE, $ck); }
+                    $hdrs = [];
+                    curl_setopt($ch, CURLOPT_HEADERFUNCTION, static function ($c, $l) use (&$hdrs): int {
+                        $hdrs[] = trim($l);
+                        return strlen($l);
+                    });
+                    if ($post !== null) {
+                        curl_setopt($ch, CURLOPT_POST, true);
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($post));
+                    }
+                    $body = (string) curl_exec($ch);
+                    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                    curl_close($ch);
+                    foreach ($hdrs as $h) {
+                        if (stripos($h, 'Set-Cookie:') === 0) {
+                            $ck = trim(explode(';', substr($h, 11), 2)[0]);
+                        }
+                    }
+                    return ['code' => $code, 'body' => $body, 'headers' => implode("\n", $hdrs)];
+                };
+
+                try {
+                    // a. Super Admin login via HTTP
+                    $adminCk = '';
+                    $loginPage = $http($baseUrl . '/login.php', null, $adminCk);
+                    preg_match('/name="csrf_token"[^>]*value="([^"]+)"/', $loginPage['body'], $m);
+                    $loginRes = $http($baseUrl . '/login.php', [
+                        'csrf_token'   => $m[1] ?? '',
+                        'login_method' => 'password',
+                        'username'     => $adminUsername,
+                        'password'     => $staffPassword,
+                    ], $adminCk);
+                    $this->assert($loginRes['code'] === 302, 'Super Admin HTTP login redirects cleanly');
+
+                    // b. Open User Details & trigger Generate / Replace QR
+                    $detailPage = $http($baseUrl . '/admin/users/index.php?view=' . $staffUserId, null, $adminCk);
+                    $this->assert($detailPage['code'] === 200, 'User Details page renders HTTP 200');
+                    preg_match('/name="csrf_token"[^>]*value="([^"]+)"/', $detailPage['body'], $m2);
+                    $genAction = str_contains($detailPage['body'], 'value="qr_replace"') ? 'qr_replace' : 'qr_generate';
+                    $genRes = $http($baseUrl . '/admin/users/index.php?view=' . $staffUserId, [
+                        'csrf_token'     => $m2[1] ?? '',
+                        'action'         => $genAction,
+                        'user_id'        => (string) $staffUserId,
+                        'admin_password' => $staffPassword,
+                    ], $adminCk);
+                    $this->assert($genRes['code'] === 302, 'Generate/Replace Staff QR redirects cleanly');
+
+                    // c. Open actual print endpoint /admin/users/print_qr.php
+                    $printRes = $http($baseUrl . '/admin/users/print_qr.php?user_id=' . $staffUserId, null, $adminCk);
+                    $hasPhpErr = (bool) preg_match('/(TypeError:|Fatal error:|Uncaught |Warning:|Notice:|Deprecated:|Stack trace:)/i', $printRes['body']);
+                    $this->assert($printRes['code'] === 200, 'print_qr.php returns HTTP 200 (got ' . $printRes['code'] . ')');
+                    $this->assert(!$hasPhpErr, 'print_qr.php contains zero PHP errors or stack traces');
+                    $this->assert(str_contains($printRes['body'], '<svg') && str_contains($printRes['body'], '</svg>'), 'print_qr.php renders valid inline SVG');
+                    $this->assert(!str_contains($printRes['body'], '<?xml'), 'Inline SVG XML header stripped cleanly');
+                    $this->assert(!str_contains($printRes['body'], 'JT-STAFF-'), 'Raw Staff QR token never printed as HTML text');
+                    $this->assert(!str_contains($printRes['body'], $staffUsername), 'Staff username not exposed on QR ID card');
+                    $this->assert(stripos($printRes['headers'], 'no-store') !== false, 'print_qr.php sends Cache-Control: no-store');
+
+                    // d. Verify Staff QR generation -> PIN enrolment -> HTTP QR+PIN login works end-to-end
+                    $freshCred = StaffQrCredentialService::generateOrReplaceCredential($pdo, $adminUserId, $staffUserId, 'HTTP login check', '127.0.0.1');
+                    $freshToken = (string) $freshCred['raw_token'];
+
+                    $staffCk = '';
+                    $sLoginPage = $http($baseUrl . '/login.php', null, $staffCk);
+                    preg_match('/name="csrf_token"[^>]*value="([^"]+)"/', $sLoginPage['body'], $sm);
+                    $http($baseUrl . '/login.php', [
+                        'csrf_token'   => $sm[1] ?? '',
+                        'login_method' => 'password',
+                        'username'     => $staffUsername,
+                        'password'     => $staffPassword,
+                    ], $staffCk);
+
+                    $pinPage = $http($baseUrl . '/account/qr-pin.php', null, $staffCk);
+                    $this->assert($pinPage['code'] === 200, 'Account QR & PIN settings renders HTTP 200');
+                    preg_match('/name="csrf_token"[^>]*value="([^"]+)"/', $pinPage['body'], $pm);
+                    $enrolRes = $http($baseUrl . '/account/qr-pin.php', [
+                        'csrf_token'       => $pm[1] ?? '',
+                        'action'           => 'setup_or_recover_pin',
+                        'current_password' => $staffPassword,
+                        'staff_qr_token'   => $freshToken,
+                        'new_pin'          => '059283',
+                        'confirm_pin'      => '059283',
+                    ], $staffCk);
+                    $this->assert($enrolRes['code'] === 200 && str_contains($enrolRes['body'], 'now active'), 'Staff PIN enrolment succeeds via HTTP');
+
+                    // Log in with fresh session via /auth/qr_scan.php + /login.php (QR+PIN)
+                    $qrCk = '';
+                    $qLoginPage = $http($baseUrl . '/login.php', null, $qrCk);
+                    preg_match('/name="csrf_token"[^>]*value="([^"]+)"/', $qLoginPage['body'], $qm);
+                    $qCsrf = $qm[1] ?? '';
+
+                    $scanRes = $http($baseUrl . '/auth/qr_scan.php', [
+                        'csrf_token' => $qCsrf,
+                        'qr_token'   => $freshToken,
+                    ], $qrCk);
+                    $scanData = json_decode($scanRes['body'], true);
+                    $this->assert($scanRes['code'] === 200 && is_array($scanData) && ($scanData['ok'] ?? false) === true, '/auth/qr_scan.php accepts newly issued Staff QR');
+
+                    $qrLoginRes = $http($baseUrl . '/login.php', [
+                        'csrf_token'      => $qCsrf,
+                        'login_method'    => 'staff_qr_pin',
+                        'challenge_token' => (string) ($scanData['challenge_token'] ?? ''),
+                        'secret_pin'      => '059283',
+                    ], $qrCk);
+                    $this->assert($qrLoginRes['code'] === 302 && stripos($qrLoginRes['headers'], '/filing/dashboard.php') !== false, 'QR + PIN login redirects to Common Filing dashboard');
+
+                    // e. Verify Upload QR Code Image UI renders when enabled in dev/test
+                    $this->assert(str_contains($qLoginPage['body'], 'staff-qr-image-input'), 'login.php shows Upload QR Code Image input when flag enabled');
+                    $this->assert(str_contains($qLoginPage['body'], 'staff-qr-image-decode.js'), 'login.php loads local staff-qr-image-decode.js when flag enabled');
+                    $this->assert(str_contains($pinPage['body'], 'acct-qr-image-input'), 'account/qr-pin.php shows Upload QR Code Image input when flag enabled');
+                } finally {
+                    foreach ($pipes as $p) {
+                        if (is_resource($p)) { fclose($p); }
+                    }
+                    proc_terminate($proc);
+                    proc_close($proc);
+                }
+            });
+
+            // 10. Upload QR Code Image flag, JS safety invariants, expired challenge & wrong PIN rejection
+            $this->test('SQR-10: QR image upload flag, JS security checks, expired challenge & wrong PIN rejection', function () use ($pdo, $adminUserId, $staffUserId) {
+                // Env flag toggle check
+                $origFlag = getenv('STAFF_QR_IMAGE_UPLOAD_ENABLED');
+                putenv('STAFF_QR_IMAGE_UPLOAD_ENABLED=false');
+                $this->assert(!StaffQrCredentialService::isImageUploadEnabled(), 'Image upload disabled when flag is false');
+                putenv('STAFF_QR_IMAGE_UPLOAD_ENABLED=true');
+                $this->assert(StaffQrCredentialService::isImageUploadEnabled(), 'Image upload enabled when flag is true');
+                if ($origFlag === false) {
+                    putenv('STAFF_QR_IMAGE_UPLOAD_ENABLED');
+                } else {
+                    putenv('STAFF_QR_IMAGE_UPLOAD_ENABLED=' . $origFlag);
+                }
+
+                // Static JS security checks on staff-qr-image-decode.js
+                $jsPath = $this->root . '/assets/js/staff-qr-image-decode.js';
+                $js = (string) file_get_contents($jsPath);
+                $this->assert($js !== '', 'staff-qr-image-decode.js exists and is readable');
+                $this->assert(str_contains($js, '5 * 1024 * 1024'), 'JS enforces 5 MB file size limit');
+                $this->assert(str_contains($js, '4096'), 'JS enforces safe dimension limit');
+                $this->assert(str_contains($js, 'image/png') && str_contains($js, 'image/jpeg') && str_contains($js, 'image/webp'), 'JS allows PNG/JPEG/WEBP');
+                $this->assert(str_contains($js, 'JT1-'), 'JS rejects bundle/document QR codes');
+                $this->assert(!str_contains($js, 'console.log'), 'JS contains zero console.log calls');
+                $this->assert(!str_contains($js, 'localStorage') && !str_contains($js, 'sessionStorage'), 'JS never writes to browser storage');
+
+                // Issue fresh QR, enrol PIN, verify wrong PIN and expired challenge rejected
+                $issued = StaffQrCredentialService::generateOrReplaceCredential($pdo, $adminUserId, $staffUserId, 'SQR-10 test', '127.0.0.1');
+                $tok = (string) $issued['raw_token'];
+                $enrol = StaffQrCredentialService::setupOrRecoverPin($pdo, $staffUserId, 'TestPassword#2026!', $tok, '074192', '074192', '127.0.0.1');
+                $this->assert($enrol['ok'], 'PIN enrolled for SQR-10');
+
+                // Wrong PIN rejected
+                $s1 = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '127.0.0.1', 'sqr10-wrong');
+                $wrongRes = StaffQrAuthService::verifyChallengeAndLogin($pdo, (string) $s1['challenge_token'], '829304', '127.0.0.1', 'TestUA', 'sqr10-wrong');
+                $this->assert(!$wrongRes['ok'], 'Wrong PIN rejected');
+
+                // Expired challenge rejected
+                $s2 = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '127.0.0.1', 'sqr10-exp');
+                $expDigest = hash('sha256', (string) $s2['challenge_token']);
+                $pdo->prepare("UPDATE staff_qr_auth_challenges SET expires_at = NOW() - INTERVAL '5 minutes' WHERE challenge_token_digest = :cd")
+                    ->execute([':cd' => $expDigest]);
+                $expRes = StaffQrAuthService::verifyChallengeAndLogin($pdo, (string) $s2['challenge_token'], '074192', '127.0.0.1', 'TestUA', 'sqr10-exp');
+                $this->assert(!$expRes['ok'], 'Expired challenge rejected');
+            });
         } finally {
             // Deactivate temporary test fixtures so P3-Admin-01 (last active Super Admin check) remains clean
             if ($adminUserId > 0) {
@@ -235,12 +429,13 @@ final class StaffQrPinAuthenticationTestRunner
         string $password
     ): int {
         $empCode = 'EMP-' . strtoupper(substr(hash('sha256', $username), 0, 10));
+        $fullName = 'Test Staff ' . strtoupper(substr(hash('sha256', $username), 0, 6));
         $staffStmt = $pdo->prepare(
             "INSERT INTO staff (employee_code, full_name, designation, is_active)
              VALUES (:ec, :fn, 'Test Staff', TRUE)
              RETURNING staff_id"
         );
-        $staffStmt->execute([':ec' => $empCode, ':fn' => 'Test ' . $username]);
+        $staffStmt->execute([':ec' => $empCode, ':fn' => $fullName]);
         $staffId = (int) $staffStmt->fetchColumn();
 
         $userStmt = $pdo->prepare(

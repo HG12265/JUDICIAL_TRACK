@@ -26,6 +26,7 @@ if ($existingUser !== null) {
 $errorMessage = '';
 $usernameValue = '';
 $activeTab = 'password';
+$qrImageUploadEnabled = StaffQrCredentialService::isImageUploadEnabled();
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $submittedCsrf = isset($_POST['csrf_token']) && is_string($_POST['csrf_token']) ? $_POST['csrf_token'] : null;
@@ -252,6 +253,30 @@ $flashes = SessionManager::consumeFlashes();
                         </div>
                         <button type="button" id="staff-qr-usb-submit" class="btn btn-secondary btn-sm">Continue with Scanned QR</button>
                     </form>
+
+                    <?php if ($qrImageUploadEnabled): ?>
+                        <div class="staff-qr-divider">Or Upload QR Code Image</div>
+
+                        <div class="staff-qr-upload-box">
+                            <input
+                                type="file"
+                                id="staff-qr-image-input"
+                                class="staff-qr-file-input"
+                                accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                                hidden
+                            >
+                            <div class="staff-qr-controls" style="margin-bottom: 6px;">
+                                <button type="button" id="staff-qr-choose-image-btn" class="btn btn-secondary btn-sm">Upload QR Code Image</button>
+                            </div>
+                            <p class="form-help" style="margin: 0;">
+                                PNG, JPG, JPEG, or WEBP (max 5 MB). Decoded locally in your browser &mdash; images are never uploaded.
+                            </p>
+                            <p id="staff-qr-image-filename" class="staff-qr-file-name" hidden></p>
+                            <div id="staff-qr-image-actions" class="staff-qr-upload-actions" hidden>
+                                <button type="button" id="staff-qr-remove-image-btn" class="btn btn-danger-outline btn-sm">Remove Image</button>
+                            </div>
+                        </div>
+                    <?php endif; ?>
                 </div>
 
                 <div id="staff-qr-pin-section" hidden>
@@ -302,6 +327,9 @@ $flashes = SessionManager::consumeFlashes();
 
     <script src="assets/js/auth.js" defer></script>
     <script src="assets/vendor/qr-decoder/jsQR.js" defer></script>
+    <?php if ($qrImageUploadEnabled): ?>
+        <script src="assets/js/staff-qr-image-decode.js" defer></script>
+    <?php endif; ?>
     <script src="assets/js/staff-qr-login.js" defer></script>
 </body>
 </html>

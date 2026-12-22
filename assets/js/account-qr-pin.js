@@ -110,5 +110,40 @@
         });
     }
 
+    if (window.JtStaffQrImageDecode && document.getElementById('acct-qr-image-input')) {
+        var chooseBtn = document.getElementById('acct-qr-choose-image-btn');
+        window.JtStaffQrImageDecode.bind({
+            fileInputId: 'acct-qr-image-input',
+            chooseBtnId: 'acct-qr-choose-image-btn',
+            removeBtnId: 'acct-qr-remove-image-btn',
+            fileNameId: 'acct-qr-image-filename',
+            actionsWrapId: 'acct-qr-image-actions',
+            onProcessing: function (msg) {
+                stopCamera();
+                showStatus(msg, 'warn');
+            },
+            onSuccess: function (token) {
+                tokenInput.value = token;
+                if (chooseBtn) {
+                    chooseBtn.textContent = 'Choose Another Image';
+                }
+                showStatus('QR code detected. Please enter your secret PIN.', 'ok');
+            },
+            onError: function (msg) {
+                tokenInput.value = '';
+                showStatus(msg, 'err');
+            },
+            onClear: function () {
+                tokenInput.value = '';
+                if (chooseBtn) {
+                    chooseBtn.textContent = 'Upload QR Code Image';
+                }
+                if (statusEl) {
+                    statusEl.hidden = true;
+                }
+            }
+        });
+    }
+
     window.addEventListener('beforeunload', stopCamera);
 })();

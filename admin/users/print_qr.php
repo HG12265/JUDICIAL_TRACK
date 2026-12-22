@@ -41,7 +41,22 @@ if ($payload === null) {
     jt_redirect('/admin/users/index.php' . ($targetUserId > 0 ? '?view=' . $targetUserId : ''));
 }
 
-$qrSvg = QrCodeService::renderQrSvg((string) $payload['raw_token'], 6);
+$qrSvg = '';
+try {
+    $qrSvg = QrCodeService::renderQrSvg((string) $payload['raw_token'], true);
+} catch (Throwable $e) {
+    // Log only safe metadata — never log raw QR tokens or stack traces containing arguments.
+    error_log(sprintf(
+        'JUDICIAL_TRACK: Staff QR SVG render failed for credential_id=%s (%s)',
+        (string) ($payload['credential_id'] ?? 'unknown'),
+        $e::class
+    ));
+    SessionManager::setFlash(
+        'error',
+        'Unable to render the Staff QR card right now. Your active 5-minute print session has been preserved — please try again.'
+    );
+    jt_redirect('/admin/users/index.php' . ($targetUserId > 0 ? '?view=' . $targetUserId : ''));
+}
 
 AuditService::log(
     $pdo,

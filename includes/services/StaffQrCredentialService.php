@@ -72,6 +72,17 @@ final class StaffQrCredentialService
         return $val >= 30 ? $val : self::CHALLENGE_TTL_SECONDS;
     }
 
+    /**
+     * Controls whether browser-local "Upload QR Code Image" input is shown on
+     * Staff QR authentication & PIN setup forms. Defaults to false (disabled)
+     * in production unless explicitly enabled via STAFF_QR_IMAGE_UPLOAD_ENABLED.
+     */
+    public static function isImageUploadEnabled(): bool
+    {
+        $flag = strtolower(trim(jt_env('STAFF_QR_IMAGE_UPLOAD_ENABLED', 'false')));
+        return in_array($flag, ['1', 'true', 'yes', 'on'], true);
+    }
+
     public static function isRoleEligible(string $roleCode): bool
     {
         return in_array(strtoupper(trim($roleCode)), self::ELIGIBLE_ROLES, true);

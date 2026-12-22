@@ -1211,8 +1211,10 @@ a {
 .qr-id-card-svg svg {
     width: 210px;
     height: 210px;
+    max-width: 100%;
     display: block;
     margin: 0 auto 12px;
+    shape-rendering: crispEdges;
 }
 
 .qr-id-card-name {
@@ -1245,4 +1247,25 @@ a {
     .qr-print-actions {
         display: none !important;
     }
+}
+
+.staff-qr-upload-box {
+    border: 1px dashed var(--color-border);
+    border-radius: var(--radius-sm);
+    padding: 12px;
+    background-color: #F8FAFC;
+    margin-bottom: 10px;
+}
+
+.staff-qr-file-name {
+    font-size: 0.8rem;
+    color: var(--color-secondary-slate);
+    margin: 8px 0 6px;
+    word-break: break-all;
+}
+
+.staff-qr-upload-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 6px;
 }

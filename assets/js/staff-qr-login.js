@@ -188,7 +188,7 @@
                 if (pinSection) {
                     pinSection.hidden = false;
                 }
-                setStatus(res.data.message || 'QR scanned. Enter your secret PIN.', 'ok');
+                setStatus('QR code detected. Please enter your secret PIN.', 'ok');
                 if (pinInput) {
                     pinInput.value = '';
                     pinInput.focus();
@@ -344,6 +344,37 @@
                 scanContainer.hidden = false;
             }
             setStatus('Scan your Staff QR card to continue.', '');
+        });
+    }
+
+    // Bind browser-local Upload QR Code Image helper when enabled by environment flag
+    if (window.JtStaffQrImageDecode && document.getElementById('staff-qr-image-input')) {
+        var chooseBtn = document.getElementById('staff-qr-choose-image-btn');
+        window.JtStaffQrImageDecode.bind({
+            fileInputId: 'staff-qr-image-input',
+            chooseBtnId: 'staff-qr-choose-image-btn',
+            removeBtnId: 'staff-qr-remove-image-btn',
+            fileNameId: 'staff-qr-image-filename',
+            actionsWrapId: 'staff-qr-image-actions',
+            onProcessing: function (msg) {
+                stopCamera();
+                setStatus(msg, 'warn');
+            },
+            onSuccess: function (token) {
+                if (chooseBtn) {
+                    chooseBtn.textContent = 'Choose Another Image';
+                }
+                sendScannedToken(token);
+            },
+            onError: function (msg) {
+                setStatus(msg, 'err');
+            },
+            onClear: function () {
+                if (chooseBtn) {
+                    chooseBtn.textContent = 'Upload QR Code Image';
+                }
+                setStatus('Scan your official Staff QR card or upload a QR image.', '');
+            }
         });
     }
 

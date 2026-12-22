@@ -77,6 +77,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
 $flashes = SessionManager::consumeFlashes();
 $credStatus = $credential ? (string) $credential['credential_status'] : 'NOT_ISSUED';
+$qrImageUploadEnabled = StaffQrCredentialService::isImageUploadEnabled();
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
@@ -189,7 +190,26 @@ $credStatus = $credential ? (string) $credential['credential_status'] : 'NOT_ISS
                         <div class="staff-qr-controls" style="margin-top: 8px; margin-bottom: 4px;">
                             <button type="button" id="acct-qr-start-btn" class="btn btn-secondary btn-sm">Scan with Camera</button>
                             <button type="button" id="acct-qr-stop-btn" class="btn btn-secondary btn-sm" disabled>Stop Camera</button>
+                            <?php if ($qrImageUploadEnabled): ?>
+                                <button type="button" id="acct-qr-choose-image-btn" class="btn btn-secondary btn-sm">Upload QR Code Image</button>
+                            <?php endif; ?>
                         </div>
+                        <?php if ($qrImageUploadEnabled): ?>
+                            <input
+                                type="file"
+                                id="acct-qr-image-input"
+                                class="staff-qr-file-input"
+                                accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                                hidden
+                            >
+                            <p class="form-help" style="margin: 2px 0 4px;">
+                                PNG, JPG, JPEG, or WEBP (max 5 MB). Decoded locally in your browser &mdash; images are never uploaded.
+                            </p>
+                            <p id="acct-qr-image-filename" class="staff-qr-file-name" hidden></p>
+                            <div id="acct-qr-image-actions" class="staff-qr-upload-actions" hidden>
+                                <button type="button" id="acct-qr-remove-image-btn" class="btn btn-danger-outline btn-sm">Remove Image</button>
+                            </div>
+                        <?php endif; ?>
                         <div id="acct-qr-status" class="staff-qr-status" hidden></div>
                         <div id="acct-qr-video-wrap" class="staff-qr-video-wrap" hidden>
                             <video id="acct-qr-video" class="staff-qr-video" muted playsinline></video>
@@ -219,6 +239,9 @@ $credStatus = $credential ? (string) $credential['credential_status'] : 'NOT_ISS
     </main>
 
     <script src="/assets/vendor/qr-decoder/jsQR.js" defer></script>
+    <?php if ($qrImageUploadEnabled): ?>
+        <script src="/assets/js/staff-qr-image-decode.js" defer></script>
+    <?php endif; ?>
     <script src="/assets/js/account-qr-pin.js" defer></script>
 </body>
 </html>
