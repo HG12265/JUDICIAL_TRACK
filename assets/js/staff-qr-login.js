@@ -462,6 +462,34 @@
         });
     });
 
+    // QR input-method selector pills (show only active method, stop camera on switch)
+    var methodPills = document.querySelectorAll('.lg-method-pill[data-qr-mode]');
+    var modeCamera = document.getElementById('qr-mode-camera');
+    var modeUsb = document.getElementById('qr-mode-usb');
+    var modeUpload = document.getElementById('qr-mode-upload');
+
+    if (methodPills.length > 0) {
+        methodPills.forEach(function (pill) {
+            pill.addEventListener('click', function () {
+                var targetMode = pill.getAttribute('data-qr-mode') || 'camera';
+                if (targetMode !== 'camera') {
+                    stopCamera();
+                }
+                methodPills.forEach(function (p) {
+                    var active = p === pill;
+                    p.classList.toggle('is-active', active);
+                    p.setAttribute('aria-selected', String(active));
+                });
+                if (modeCamera) { modeCamera.hidden = targetMode !== 'camera'; }
+                if (modeUsb) { modeUsb.hidden = targetMode !== 'usb'; }
+                if (modeUpload) { modeUpload.hidden = targetMode !== 'upload'; }
+                if (targetMode === 'usb' && usbInput) {
+                    usbInput.focus();
+                }
+            });
+        });
+    }
+
     // Bind browser-local Upload QR Code Image helper when enabled by environment flag
     if (window.JtStaffQrImageDecode && document.getElementById('staff-qr-image-input')) {
         var chooseBtn = document.getElementById('staff-qr-choose-image-btn');
