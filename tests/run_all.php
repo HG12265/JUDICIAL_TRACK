@@ -32,6 +32,7 @@ require_once $root . '/tests/phase13/Phase13StenoMovementTest.php';
 require_once $root . '/tests/phase14/Phase14CourtTransferTest.php';
 require_once $root . '/tests/phase16/Phase16StorageMovementTest.php';
 require_once $root . '/tests/auth/StaffQrPinAuthenticationTest.php';
+require_once $root . '/tests/phase03/DistrictMonitoringDashboardTest.php';
 
 $homeRunner = new HomepageRegressionRunner($root);
 $homeExit = $homeRunner->run();
@@ -100,4 +101,8 @@ echo PHP_EOL;
 $sqrRunner = new StaffQrPinAuthenticationTestRunner($root);
 $sqrExit = $sqrRunner->run();
 
-exit(($homeExit === 0 && $dbExit === 0 && $p3Exit === 0 && $p4Exit === 0 && $p5Exit === 0 && $p6Exit === 0 && $p7Exit === 0 && $p8Exit === 0 && $p9Exit === 0 && $p10Exit === 0 && $p11Exit === 0 && $p12Exit === 0 && $p13Exit === 0 && $p14Exit === 0 && $p16Exit === 0 && $sqrExit === 0) ? 0 : 1);
+echo PHP_EOL;
+$monRunner = new DistrictMonitoringDashboardTestRunner($root);
+$monExit = $monRunner->run();
+
+exit(($homeExit === 0 && $dbExit === 0 && $p3Exit === 0 && $p4Exit === 0 && $p5Exit === 0 && $p6Exit === 0 && $p7Exit === 0 && $p8Exit === 0 && $p9Exit === 0 && $p10Exit === 0 && $p11Exit === 0 && $p12Exit === 0 && $p13Exit === 0 && $p14Exit === 0 && $p16Exit === 0 && $sqrExit === 0 && $monExit === 0) ? 0 : 1);
