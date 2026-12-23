@@ -89,9 +89,10 @@ final class HomepageRegressionRunner
             && str_contains($homeHtml, 'File Movement')
             && str_contains($homeHtml, 'Custody History')
             && str_contains($homeHtml, 'Authorised Personnel Only')
-            && str_contains($homeHtml, 'assets/images/hero-judicial-portal.svg')
+            && str_contains($homeHtml, 'assets/images/hero-courthouse-midnight.jpg')
+            && str_contains($homeHtml, 'jt-btn-gold')
             && str_contains($homeHtml, 'href="login.php"'),
-            'Test 22b: index.php renders redesigned Phase UI 01 homepage sections intact'
+            'Test 22b: index.php renders redesigned Phase UI 01 V2 homepage sections intact'
         );
 
         $this->assertTrue(

@@ -1,45 +1,33 @@
 /* ==========================================================================
-   JUDICIAL TRACK — Phase UI 01: Professional Responsive Homepage
-   Strictly scoped (.jt-*) so no internal application pages are affected.
-   Mobile-first architecture with zero overflow-x hacks.
+   JUDICIAL TRACK — Phase UI 01 Complete Homepage Redesign V2
+   Full-width midnight navy cinematic hero, integrated twilight courthouse
+   architecture, high-contrast gold CTA, overlapping white feature cards.
+   Strictly scoped (.jt-*) so internal portal pages remain untouched.
    ========================================================================== */
 
 :root {
-    /* Institutional Colour Palette */
-    --jt-navy: #0B1F3A;
-    --jt-navy-secondary: #15365D;
-    --jt-gold: #C5A059;
-    --jt-gold-soft: #F8F3E9;
-    --jt-bg: #F5F7FA;
+    /* Core Palette */
+    --jt-navy-dark: #06182E;
+    --jt-navy: #0A2342;
+    --jt-navy-mid: #123458;
+    --jt-gold: #D8B56A;
+    --jt-gold-light: #F0D69A;
+    --jt-gold-dark: #B68F40;
+    --jt-gold-soft: #FBF6EA;
+    --jt-cta-text: #081B33;
+    --jt-bg: #F4F6F9;
     --jt-surface: #FFFFFF;
-    --jt-text: #172B45;
-    --jt-text-muted: #64748B;
-    --jt-border: #E2E8F0;
-
-    /* Structured Spacing Scale */
-    --jt-sp-1: 4px;
-    --jt-sp-2: 8px;
-    --jt-sp-3: 12px;
-    --jt-sp-4: 16px;
-    --jt-sp-5: 20px;
-    --jt-sp-6: 24px;
-    --jt-sp-8: 32px;
-    --jt-sp-10: 40px;
-    --jt-sp-12: 48px;
-    --jt-sp-16: 64px;
-    --jt-sp-20: 80px;
+    --jt-text: #152840;
+    --jt-muted: #5A6B82;
+    --jt-border: #E2E7EE;
 
     /* Typography */
-    --jt-font: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    --jt-serif: Georgia, "Palatino Linotype", "Book Antiqua", "Times New Roman", serif;
+    --jt-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
 
-    /* Radii & Motion */
-    --jt-radius-sm: 8px;
-    --jt-radius-md: 12px;
-    --jt-radius-lg: 16px;
-    --jt-shadow-sm: 0 1px 2px rgba(11, 31, 58, 0.05);
-    --jt-shadow-md: 0 8px 24px rgba(11, 31, 58, 0.07);
-    --jt-ease: 200ms cubic-bezier(0.2, 0.7, 0.2, 1);
-    --jt-container-max: 1240px;
+    /* Layout & Motion */
+    --jt-container-max: 1440px;
+    --jt-ease: 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 /* Base Reset
@@ -56,12 +44,12 @@ html {
     text-size-adjust: 100%;
 }
 
-.jt-home-body {
+.jt-v2-body {
     margin: 0;
     min-height: 100svh;
     display: flex;
     flex-direction: column;
-    font-family: var(--jt-font);
+    font-family: var(--jt-sans);
     font-size: 16px;
     line-height: 1.55;
     color: var(--jt-text);
@@ -69,50 +57,46 @@ html {
     -webkit-font-smoothing: antialiased;
 }
 
-.jt-home-body h1,
-.jt-home-body h2,
-.jt-home-body p {
+.jt-v2-body h1,
+.jt-v2-body h2,
+.jt-v2-body p {
     margin: 0;
 }
 
-.jt-home-body img,
-.jt-home-body svg {
+.jt-v2-body img,
+.jt-v2-body svg {
     display: block;
     max-width: 100%;
 }
 
-.jt-home-body a {
-    color: inherit;
+.jt-v2-body a {
     text-decoration: none;
 }
 
-/* Focus & Skip Link
-   ========================================================================== */
-
-.jt-home-body :focus-visible {
-    outline: 2px solid var(--jt-gold);
+.jt-v2-body :focus-visible {
+    outline: 3px solid var(--jt-gold);
     outline-offset: 3px;
 }
 
 .jt-skip-link {
     position: absolute;
     left: -9999px;
-    top: var(--jt-sp-2);
+    top: 10px;
     z-index: 100;
-    padding: 10px 16px;
-    border-radius: var(--jt-radius-sm);
-    background-color: var(--jt-navy);
+    padding: 10px 18px;
+    background: var(--jt-navy-dark);
     color: var(--jt-surface);
     border: 1px solid var(--jt-gold);
+    border-radius: 6px;
     font-size: 0.875rem;
     font-weight: 600;
 }
 
 .jt-skip-link:focus {
-    left: var(--jt-sp-4);
+    left: 16px;
 }
 
-/* Container (Mobile-First)
+/* Wider Responsive Container
    ========================================================================== */
 
 .jt-container {
@@ -120,40 +104,47 @@ html {
     max-width: var(--jt-container-max);
     margin-left: auto;
     margin-right: auto;
-    padding-left: max(var(--jt-sp-4), env(safe-area-inset-left));
-    padding-right: max(var(--jt-sp-4), env(safe-area-inset-right));
+    padding-left: max(18px, env(safe-area-inset-left));
+    padding-right: max(18px, env(safe-area-inset-right));
 }
 
-/* 1. Compact Header
+/* 1. Premium White Institutional Header (~80px desktop)
    ========================================================================== */
 
 .jt-header {
     background-color: var(--jt-surface);
-    border-bottom: 1px solid var(--jt-border);
-    box-shadow: var(--jt-shadow-sm);
+    position: relative;
+    z-index: 20;
     padding-top: env(safe-area-inset-top);
 }
 
+.jt-header::after {
+    content: "";
+    display: block;
+    height: 2px;
+    background: linear-gradient(90deg, var(--jt-gold-dark) 0%, var(--jt-gold-light) 50%, var(--jt-gold-dark) 100%);
+}
+
 .jt-header-inner {
-    min-height: 64px;
+    min-height: 68px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--jt-sp-3);
-    padding-top: var(--jt-sp-2);
-    padding-bottom: var(--jt-sp-2);
+    gap: 14px;
+    padding-top: 10px;
+    padding-bottom: 10px;
 }
 
 .jt-brand {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     min-width: 0;
 }
 
 .jt-brand-mark {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     flex-shrink: 0;
 }
 
@@ -164,25 +155,27 @@ html {
 }
 
 .jt-brand-name {
-    font-size: 0.96rem;
-    font-weight: 800;
-    letter-spacing: 0.055em;
+    font-family: var(--jt-serif);
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
     line-height: 1.15;
-    color: var(--jt-navy);
+    color: var(--jt-navy-dark);
     white-space: nowrap;
 }
 
 .jt-brand-sub {
-    font-size: 0.72rem;
-    font-weight: 500;
-    color: var(--jt-text-muted);
+    font-size: 0.74rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--jt-muted);
     line-height: 1.25;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-/* Buttons
+/* Explicit High-Contrast Buttons (all link states protected)
    ========================================================================== */
 
 .jt-btn {
@@ -190,12 +183,13 @@ html {
     align-items: center;
     justify-content: center;
     gap: 10px;
-    font-family: inherit;
-    font-weight: 600;
+    font-family: var(--jt-sans);
+    font-weight: 700;
     line-height: 1;
-    border-radius: var(--jt-radius-sm);
+    border-radius: 8px;
     border: 1px solid transparent;
     cursor: pointer;
+    opacity: 1;
     transition: background-color var(--jt-ease), border-color var(--jt-ease), box-shadow var(--jt-ease), transform var(--jt-ease);
     -webkit-tap-highlight-color: transparent;
 }
@@ -206,47 +200,59 @@ html {
 }
 
 .jt-btn:hover .jt-btn-arrow {
-    transform: translateX(3px);
+    transform: translateX(4px);
 }
 
 .jt-btn:active {
     transform: translateY(1px);
 }
 
-/* Header Staff Login button — hidden on very narrow phones to keep branding uncrowded;
-   primary hero Staff Login button is immediately visible above the fold. */
-.jt-btn-header {
+/* Header Navy Button — hidden on tiny phones (<480px); gold hero button is visible above the fold */
+.jt-btn-header,
+.jt-btn-header:link,
+.jt-btn-header:visited {
     display: none;
-    min-height: 44px;
-    padding: 0 18px;
-    font-size: 0.875rem;
-    color: var(--jt-navy);
-    background-color: var(--jt-surface);
-    border-color: #CBD5E1;
+    min-height: 46px;
+    padding: 0 22px;
+    font-size: 0.9rem;
+    color: #FFFFFF;
+    background-color: var(--jt-navy);
+    border-color: var(--jt-navy);
+    box-shadow: 0 2px 8px rgba(6, 24, 46, 0.14);
     white-space: nowrap;
 }
 
-.jt-btn-header:hover {
-    background-color: var(--jt-gold-soft);
-    border-color: var(--jt-gold);
-    color: var(--jt-navy);
+.jt-btn-header:hover,
+.jt-btn-header:focus-visible,
+.jt-btn-header:active {
+    color: #FFFFFF;
+    background-color: var(--jt-navy-mid);
+    border-color: var(--jt-navy-mid);
 }
 
-.jt-btn-primary {
+/* Primary Gold CTA — guaranteed high-contrast dark navy text (#081B33) on #D8B56A */
+.jt-btn-gold,
+.jt-btn-gold:link,
+.jt-btn-gold:visited {
     width: 100%;
     min-height: 52px;
-    padding: 0 28px;
+    padding: 0 32px;
     font-size: 1rem;
-    color: var(--jt-surface);
-    background-color: var(--jt-navy);
-    border-color: var(--jt-navy);
-    box-shadow: 0 4px 14px rgba(11, 31, 58, 0.18);
+    letter-spacing: 0.015em;
+    color: #081B33;
+    background-color: #D8B56A;
+    border-color: #C79F4B;
+    box-shadow: 0 8px 24px rgba(216, 181, 106, 0.30);
 }
 
-.jt-btn-primary:hover {
-    background-color: var(--jt-navy-secondary);
-    border-color: var(--jt-navy-secondary);
-    box-shadow: 0 6px 18px rgba(11, 31, 58, 0.24);
+.jt-btn-gold:hover,
+.jt-btn-gold:focus-visible,
+.jt-btn-gold:active {
+    color: #06182E;
+    background-color: #E7CA85;
+    border-color: #D8B56A;
+    box-shadow: 0 12px 30px rgba(216, 181, 106, 0.42);
+    transform: translateY(-1px);
 }
 
 /* Main Content Wrapper
@@ -256,44 +262,58 @@ html {
     flex: 1 0 auto;
     display: flex;
     flex-direction: column;
-    justify-content: center;
 }
 
-/* 2. Hero Section (Mobile-First Order: Copy + Login Button -> Illustration)
+/* 2. Full-Width Cinematic Midnight Navy Hero
    ========================================================================== */
 
 .jt-hero {
-    padding-top: var(--jt-sp-6);
-    padding-bottom: var(--jt-sp-6);
+    position: relative;
+    background: linear-gradient(140deg, var(--jt-navy-dark) 0%, var(--jt-navy) 55%, var(--jt-navy-mid) 100%);
+    color: #FFFFFF;
+    overflow: hidden;
+    padding-top: clamp(32px, 5vw, 72px);
+    padding-bottom: clamp(28px, 5vw, 128px);
 }
 
-.jt-hero-grid {
+/* Subtle architectural grid texture */
+.jt-hero-bg-overlay {
+    position: absolute;
+    inset: 0;
+    background-image:
+        linear-gradient(to right, rgba(216, 181, 106, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(216, 181, 106, 0.035) 1px, transparent 1px);
+    background-size: 96px 96px;
+    pointer-events: none;
+    z-index: 1;
+}
+
+.jt-hero-inner {
+    position: relative;
+    z-index: 2;
     display: grid;
     grid-template-columns: 1fr;
-    gap: var(--jt-sp-6);
+    gap: 28px;
     align-items: center;
 }
 
-.jt-hero-content {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    max-width: 560px;
+.jt-hero-copy {
+    max-width: 620px;
 }
 
 .jt-eyebrow {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-    font-size: 0.72rem;
+    gap: 12px;
+    font-size: 0.74rem;
     font-weight: 700;
-    letter-spacing: 0.11em;
-    color: var(--jt-navy-secondary);
-    margin-bottom: var(--jt-sp-3);
+    letter-spacing: 0.16em;
+    color: var(--jt-gold-light);
+    margin-bottom: 16px;
 }
 
 .jt-eyebrow-rule {
-    width: 24px;
+    width: 34px;
     height: 2px;
     background-color: var(--jt-gold);
     border-radius: 2px;
@@ -301,123 +321,148 @@ html {
 }
 
 .jt-hero-title {
-    font-size: clamp(1.9rem, 6.2vw, 3.75rem);
-    font-weight: 800;
+    font-family: var(--jt-serif);
+    font-size: clamp(2.15rem, 5.4vw, 4.5rem);
+    font-weight: 600;
     line-height: 1.08;
-    letter-spacing: -0.025em;
-    color: var(--jt-navy);
-    margin-bottom: var(--jt-sp-3);
+    letter-spacing: -0.015em;
+    margin-bottom: 20px;
 }
 
-.jt-hero-subtitle {
-    font-size: clamp(0.95rem, 1.25vw, 1.125rem);
-    line-height: 1.6;
-    color: var(--jt-text-muted);
-    max-width: 50ch;
-    margin-bottom: var(--jt-sp-5);
+.jt-title-white {
+    color: #FFFFFF;
 }
 
-.jt-hero-action {
+.jt-title-gold {
+    color: var(--jt-gold);
+}
+
+.jt-hero-desc {
+    font-size: clamp(0.97rem, 1.35vw, 1.15rem);
+    line-height: 1.65;
+    color: rgba(255, 255, 255, 0.85);
+    max-width: 48ch;
+    margin-bottom: 32px;
+}
+
+.jt-hero-cta {
     width: 100%;
 }
 
-.jt-hero-visual {
+/* Integrated Mobile/Tablet Artwork (seamless fade into hero navy) */
+.jt-hero-mobile-art {
+    position: relative;
     width: 100%;
-    max-width: 580px;
-    margin-left: auto;
-    margin-right: auto;
+    overflow: hidden;
+    border-radius: 10px;
 }
 
-.jt-hero-svg {
+.jt-hero-mobile-art img {
     width: 100%;
     height: auto;
-    border-radius: var(--jt-radius-lg);
-    box-shadow: var(--jt-shadow-md);
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    object-position: right center;
+    display: block;
 }
 
-/* 3. Compact Feature Highlights
+.jt-hero-mobile-art::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(6, 24, 46, 0.35) 0%, transparent 30%, rgba(6, 24, 46, 0.25) 100%);
+    pointer-events: none;
+}
+
+/* 3. Three Independent Premium Feature Cards
    ========================================================================== */
 
 .jt-features {
-    padding-top: var(--jt-sp-2);
-    padding-bottom: var(--jt-sp-8);
+    position: relative;
+    z-index: 5;
+    padding-top: 24px;
+    padding-bottom: 44px;
 }
 
-.jt-features-strip {
+.jt-cards-grid {
     display: grid;
     grid-template-columns: 1fr;
+    gap: 14px;
+}
+
+.jt-card {
     background-color: var(--jt-surface);
     border: 1px solid var(--jt-border);
-    border-radius: var(--jt-radius-md);
-    box-shadow: var(--jt-shadow-sm);
-    overflow: hidden;
-}
-
-.jt-feature-item {
+    border-top: 3px solid var(--jt-gold);
+    border-radius: 16px;
+    padding: 20px 22px;
+    box-shadow: 0 10px 28px rgba(6, 24, 46, 0.08);
     display: flex;
     align-items: flex-start;
-    gap: var(--jt-sp-3);
-    padding: var(--jt-sp-4) var(--jt-sp-5);
+    gap: 16px;
+    transition: transform var(--jt-ease), box-shadow var(--jt-ease);
 }
 
-.jt-feature-item + .jt-feature-item {
-    border-top: 1px solid var(--jt-border);
+.jt-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 16px 36px rgba(6, 24, 46, 0.12);
 }
 
-.jt-feature-icon {
-    width: 40px;
-    height: 40px;
+.jt-card-icon {
+    width: 48px;
+    height: 48px;
     flex-shrink: 0;
-    border-radius: var(--jt-radius-sm);
+    border-radius: 12px;
     background-color: var(--jt-gold-soft);
-    border: 1px solid rgba(197, 160, 89, 0.35);
-    color: var(--jt-navy);
+    border: 1px solid rgba(216, 181, 106, 0.5);
+    color: var(--jt-navy-dark);
     display: inline-flex;
     align-items: center;
     justify-content: center;
 }
 
-.jt-feature-copy {
+.jt-card-body {
     min-width: 0;
 }
 
-.jt-feature-title {
-    font-size: 0.95rem;
+.jt-card-title {
+    font-size: 1.02rem;
     font-weight: 700;
     line-height: 1.3;
-    color: var(--jt-navy);
-    margin-bottom: 3px;
+    color: var(--jt-navy-dark);
+    margin-bottom: 4px;
 }
 
-.jt-feature-desc {
-    font-size: 0.875rem;
-    line-height: 1.48;
-    color: var(--jt-text-muted);
+.jt-card-desc {
+    font-size: 0.9rem;
+    line-height: 1.5;
+    color: var(--jt-muted);
 }
 
-/* 4. Minimal Footer
+/* 4. Compact Deep Navy Footer
    ========================================================================== */
 
 .jt-footer {
-    background-color: var(--jt-navy);
-    color: rgba(255, 255, 255, 0.88);
+    background-color: var(--jt-navy-dark);
+    color: rgba(255, 255, 255, 0.86);
     border-top: 2px solid var(--jt-gold);
-    padding-top: var(--jt-sp-5);
-    padding-bottom: max(var(--jt-sp-5), env(safe-area-inset-bottom));
+    padding-top: 20px;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
 }
 
 .jt-footer-inner {
     display: flex;
     flex-direction: column;
-    gap: var(--jt-sp-3);
+    gap: 8px;
     text-align: center;
 }
 
 .jt-footer-title {
-    font-size: 0.86rem;
-    font-weight: 800;
+    font-family: var(--jt-serif);
+    font-size: 0.9rem;
+    font-weight: 700;
     letter-spacing: 0.08em;
-    color: var(--jt-surface);
+    color: #FFFFFF;
 }
 
 .jt-footer-sub {
@@ -428,123 +473,118 @@ html {
 
 .jt-footer-copy {
     font-size: 0.78rem;
-    color: rgba(255, 255, 255, 0.82);
+    color: rgba(255, 255, 255, 0.84);
 }
 
 .jt-footer-notice {
     font-size: 0.72rem;
     font-weight: 600;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.08em;
     color: var(--jt-gold);
     margin-top: 2px;
 }
 
-/* Subtle Entrance Animation (respects reduced motion)
+/* Restrained Entrance Animations
    ========================================================================== */
 
 @media (prefers-reduced-motion: no-preference) {
-    .jt-is-enhanced .jt-hero-content,
-    .jt-is-enhanced .jt-hero-visual {
-        animation: jt-fade-up 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    .jt-is-enhanced .jt-hero-copy,
+    .jt-is-enhanced .jt-hero-mobile-art,
+    .jt-is-enhanced .jt-card {
+        animation: jt-v2-rise 340ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
     }
 
-    .jt-is-enhanced .jt-hero-visual {
-        animation-delay: 60ms;
-    }
+    .jt-is-enhanced .jt-card:nth-child(2) { animation-delay: 50ms; }
+    .jt-is-enhanced .jt-card:nth-child(3) { animation-delay: 100ms; }
 
-    @keyframes jt-fade-up {
-        from {
-            opacity: 0;
-            transform: translateY(8px);
-        }
-        to {
-            opacity: 1;
-            transform: translateY(0);
-        }
+    @keyframes jt-v2-rise {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .jt-btn,
-    .jt-btn-arrow {
+    .jt-btn-arrow,
+    .jt-card {
         transition: none;
     }
 }
 
-/* Responsive Breakpoints (Progressive Enhancement)
+/* Responsive Breakpoints
    ========================================================================== */
 
-/* Standard Mobile (360px+) */
 @media (min-width: 360px) {
     .jt-container {
-        padding-left: max(var(--jt-sp-5), env(safe-area-inset-left));
-        padding-right: max(var(--jt-sp-5), env(safe-area-inset-right));
+        padding-left: max(20px, env(safe-area-inset-left));
+        padding-right: max(20px, env(safe-area-inset-right));
     }
 
     .jt-brand-mark {
-        width: 40px;
-        height: 40px;
+        width: 44px;
+        height: 44px;
     }
 
     .jt-brand-name {
+        font-size: 1.12rem;
+    }
+}
+
+@media (min-width: 480px) {
+    .jt-btn-header,
+    .jt-btn-header:link,
+    .jt-btn-header:visited {
+        display: inline-flex;
+    }
+
+    .jt-hero-cta {
+        width: auto;
+    }
+
+    .jt-btn-gold,
+    .jt-btn-gold:link,
+    .jt-btn-gold:visited {
+        width: auto;
+        min-width: 214px;
+        min-height: 56px;
         font-size: 1.02rem;
     }
 }
 
-/* Large Mobile (480px+) — Reveal header login button & inline primary button */
-@media (min-width: 480px) {
-    .jt-btn-header {
-        display: inline-flex;
-    }
-
-    .jt-hero-action {
-        width: auto;
-    }
-
-    .jt-btn-primary {
-        width: auto;
-        min-width: 196px;
-        min-height: 54px;
-    }
-}
-
-/* Tablet (768px+) */
 @media (min-width: 768px) {
     .jt-container {
-        padding-left: max(var(--jt-sp-8), env(safe-area-inset-left));
-        padding-right: max(var(--jt-sp-8), env(safe-area-inset-right));
+        padding-left: max(36px, env(safe-area-inset-left));
+        padding-right: max(36px, env(safe-area-inset-right));
     }
 
     .jt-header-inner {
-        min-height: 74px;
+        min-height: 80px;
     }
 
-    .jt-hero {
-        padding-top: var(--jt-sp-10);
-        padding-bottom: var(--jt-sp-10);
+    .jt-brand-mark {
+        width: 46px;
+        height: 46px;
     }
 
-    .jt-hero-subtitle {
-        margin-bottom: var(--jt-sp-6);
+    .jt-brand-name {
+        font-size: 1.24rem;
     }
 
     .jt-features {
-        padding-bottom: var(--jt-sp-12);
+        margin-top: -50px;
+        padding-top: 0;
+        padding-bottom: 56px;
     }
 
-    .jt-features-strip {
+    .jt-cards-grid {
         grid-template-columns: repeat(3, 1fr);
+        gap: 20px;
     }
 
-    .jt-feature-item {
+    .jt-card {
         flex-direction: column;
-        padding: var(--jt-sp-6);
-        gap: var(--jt-sp-3);
-    }
-
-    .jt-feature-item + .jt-feature-item {
-        border-top: none;
-        border-left: 1px solid var(--jt-border);
+        padding: 28px 26px;
+        box-shadow: 0 14px 34px rgba(6, 24, 46, 0.1);
     }
 
     .jt-footer-inner {
@@ -559,62 +599,42 @@ html {
     }
 }
 
-/* Small Laptop & Desktop (1024px+) — Balanced Two-Column Hero */
+/* Desktop Full-Bleed Seamlessly Blended Courthouse Scene */
 @media (min-width: 1024px) {
     .jt-container {
-        padding-left: max(var(--jt-sp-12), env(safe-area-inset-left));
-        padding-right: max(var(--jt-sp-12), env(safe-area-inset-right));
+        padding-left: max(48px, env(safe-area-inset-left));
+        padding-right: max(48px, env(safe-area-inset-right));
     }
 
     .jt-hero {
-        padding-top: var(--jt-sp-12);
-        padding-bottom: var(--jt-sp-12);
+        min-height: clamp(540px, 66svh, 690px);
+        display: flex;
+        align-items: center;
+        padding-top: 64px;
+        padding-bottom: 124px;
+        background-image:
+            linear-gradient(90deg, rgba(6, 24, 46, 0.96) 0%, rgba(10, 35, 66, 0.80) 36%, rgba(10, 35, 66, 0.14) 70%, rgba(6, 24, 46, 0.24) 100%),
+            linear-gradient(180deg, rgba(6, 24, 46, 0.25) 0%, transparent 25%, rgba(6, 24, 46, 0.35) 100%),
+            url("../images/hero-courthouse-midnight.jpg");
+        background-repeat: no-repeat;
+        background-position: right center;
+        background-size: cover;
     }
 
-    .jt-hero-grid {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-        gap: var(--jt-sp-12);
+    .jt-hero-inner {
+        grid-template-columns: minmax(0, 48%) minmax(0, 52%);
     }
 
-    .jt-eyebrow {
-        font-size: 0.78rem;
-        margin-bottom: var(--jt-sp-4);
-    }
-
-    .jt-hero-title {
-        margin-bottom: var(--jt-sp-4);
-    }
-
-    .jt-hero-subtitle {
-        margin-bottom: var(--jt-sp-8);
+    .jt-hero-mobile-art {
+        display: none;
     }
 
     .jt-features {
-        padding-bottom: var(--jt-sp-16);
-    }
-}
-
-/* Large Desktop (1440px+) */
-@media (min-width: 1440px) {
-    .jt-container {
-        padding-left: var(--jt-sp-16);
-        padding-right: var(--jt-sp-16);
+        margin-top: -58px;
+        padding-bottom: 60px;
     }
 
-    .jt-hero-grid {
-        gap: var(--jt-sp-16);
-    }
-}
-
-/* Mobile Landscape Compact Height */
-@media (max-height: 500px) and (orientation: landscape) {
-    .jt-hero {
-        padding-top: var(--jt-sp-4);
-        padding-bottom: var(--jt-sp-4);
-    }
-
-    .jt-hero-grid {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
-        gap: var(--jt-sp-6);
+    .jt-cards-grid {
+        gap: 24px;
     }
 }
