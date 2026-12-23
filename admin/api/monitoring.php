@@ -20,10 +20,16 @@ header('Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0')
 header('Pragma: no-cache');
 
 $pdo = jt_db();
+SessionManager::start();
 $user = AuthService::resolveAuthenticatedUser($pdo);
 if ($user === null) {
     http_response_code(401);
     echo json_encode(['ok' => false, 'message' => 'Authentication required.']);
+    exit;
+}
+if (!empty($user['must_change_password'])) {
+    http_response_code(403);
+    echo json_encode(['ok' => false, 'message' => 'Password change required before accessing monitoring data.']);
     exit;
 }
 if (!$user['is_super_admin']) {
