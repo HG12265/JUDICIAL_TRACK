@@ -54,6 +54,239 @@ final class OrganisationService
     }
 
     /**
+     * District-wide court summary statistics (always unfiltered).
+     * Capacity matches the authoritative server-side createCourt()/setCourtActive() rule.
+     *
+     * @return array<string, int>
+     */
+    public static function getCourtStats(PDO $pdo): array
+    {
+        $row = $pdo->query(
+            'SELECT
+                COUNT(*)::INT AS total_courts,
+                COUNT(*) FILTER (WHERE is_active = TRUE)::INT AS active_courts,
+                COUNT(*) FILTER (WHERE is_active = FALSE)::INT AS inactive_courts
+             FROM courts'
+        )->fetch();
+
+        $total = (int) ($row['total_courts'] ?? 0);
+        $active = (int) ($row['active_courts'] ?? 0);
+        $inactive = (int) ($row['inactive_courts'] ?? 0);
+
+        return [
+            'total_courts'       => $total,
+            'active_courts'      => $active,
+            'inactive_courts'    => $inactive,
+            'max_courts'         => self::MAX_COURTS,
+            'remaining_capacity' => max(0, self::MAX_COURTS - $active),
+        ];
+    }
+
+    /**
+     * Filtered, allowlisted-sorted, paginated Court Directory with non-multiplying counts.
+     * Excludes district-level Common Filing Section (court_id IS NULL) from court section counts.
+     *
+     * @return array<string, mixed>
+     */
+    public static function listCourtsDirectory(
+        PDO $pdo,
+        string $search = '',
+        string $status = '',
+        string $sort = 'name_asc',
+        int $page = 1,
+        int $pageSize = 10
+    ): array {
+        $where = [];
+        $params = [];
+
+        $search = trim($search);
+        if ($search !== '') {
+            $where[] = '(c.court_code ILIKE :search OR c.court_name ILIKE :search OR c.court_category ILIKE :search)';
+            $params[':search'] = '%' . $search . '%';
+        }
+        if ($status === 'active') {
+            $where[] = 'c.is_active = TRUE';
+        } elseif ($status === 'inactive') {
+            $where[] = 'c.is_active = FALSE';
+        }
+
+        $whereSql = count($where) > 0 ? 'WHERE ' . implode(' AND ', $where) : '';
+
+        $sortMap = [
+            'name_asc'  => 'LOWER(c.court_name) ASC, c.court_id ASC',
+            'name_desc' => 'LOWER(c.court_name) DESC, c.court_id DESC',
+            'code_asc'  => 'LOWER(c.court_code) ASC, c.court_id ASC',
+            'order_asc' => 'c.display_order ASC, LOWER(c.court_name) ASC',
+        ];
+        if (!isset($sortMap[$sort])) {
+            $sort = 'name_asc';
+        }
+        $orderSql = $sortMap[$sort];
+
+        $allowedPageSizes = [10, 20, 33];
+        if (!in_array($pageSize, $allowedPageSizes, true)) {
+            $pageSize = 10;
+        }
+        $page = max(1, $page);
+
+        $cntStmt = $pdo->prepare("SELECT COUNT(*)::INT FROM courts c $whereSql");
+        $cntStmt->execute($params);
+        $total = (int) $cntStmt->fetchColumn();
+
+        $totalPages = max(1, (int) ceil($total / $pageSize));
+        if ($page > $totalPages) {
+            $page = $totalPages;
+        }
+        $offset = ($page - 1) * $pageSize;
+
+        $sql = "SELECT
+                    c.court_id, c.court_code, c.court_name, c.court_category,
+                    c.display_order, c.is_active, c.created_at, c.updated_at,
+                    COALESCE((SELECT COUNT(*) FROM sections s WHERE s.court_id = c.court_id), 0)::INT AS section_count,
+                    COALESCE((SELECT COUNT(*) FROM sections s WHERE s.court_id = c.court_id AND s.is_active = TRUE), 0)::INT AS active_sections,
+                    COALESCE((SELECT COUNT(*) FROM section_tables st WHERE st.court_id = c.court_id), 0)::INT AS table_count,
+                    COALESCE((SELECT COUNT(DISTINCT ua.user_id) FROM user_assignments ua WHERE ua.court_id = c.court_id AND ua.is_active = TRUE), 0)::INT AS assigned_staff,
+                    COALESCE((SELECT COUNT(*) FROM user_assignments ua WHERE ua.court_id = c.court_id AND ua.is_active = TRUE), 0)::INT AS active_assignments,
+                    COALESCE((SELECT COUNT(DISTINCT cs.case_id) FROM cases cs WHERE cs.current_court_id = c.court_id), 0)::INT AS total_cases,
+                    COALESCE((
+                        SELECT COUNT(DISTINCT cb.bundle_id)
+                        FROM case_bundles cb
+                        JOIN sections sec ON sec.section_id = cb.current_section_id
+                        WHERE sec.court_id = c.court_id
+                          AND cb.current_movement_status NOT IN ('IN_TRANSIT', 'DISPATCHED_EXTERNAL')
+                    ), 0)::INT AS bundles_in_custody,
+                    COALESCE((
+                        SELECT COUNT(DISTINCT d.document_id)
+                        FROM documents d
+                        JOIN sections sec ON sec.section_id = d.current_section_id
+                        WHERE sec.court_id = c.court_id
+                          AND d.physical_presence_status IN ('DETACHED_AT_SECTION', 'RETURNED_PENDING_REINSERTION')
+                          AND d.current_movement_status <> 'IN_TRANSIT'
+                    ), 0)::INT AS separate_documents
+                FROM courts c
+                $whereSql
+                ORDER BY $orderSql
+                LIMIT :lim OFFSET :off";
+
+        $stmt = $pdo->prepare($sql);
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->bindValue(':lim', $pageSize, PDO::PARAM_INT);
+        $stmt->bindValue(':off', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return [
+            'items'       => $stmt->fetchAll(),
+            'total'       => $total,
+            'page'        => $page,
+            'page_size'   => $pageSize,
+            'total_pages' => $totalPages,
+            'sort'        => $sort,
+        ];
+    }
+
+    /**
+     * Read-only Court Details payload including metadata, summary stats, and section-wise custody breakdown.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function getCourtDetailsData(PDO $pdo, int $courtId): ?array
+    {
+        if ($courtId < 1 || $courtId > 32767) {
+            return null;
+        }
+        $court = self::getCourt($pdo, $courtId);
+        if ($court === null) {
+            return null;
+        }
+
+        $statsStmt = $pdo->prepare(
+            "SELECT
+                COALESCE((SELECT COUNT(*) FROM sections s WHERE s.court_id = :id), 0)::INT AS section_count,
+                COALESCE((SELECT COUNT(*) FROM sections s WHERE s.court_id = :id AND s.is_active = TRUE), 0)::INT AS active_sections,
+                COALESCE((SELECT COUNT(*) FROM section_tables st WHERE st.court_id = :id), 0)::INT AS table_count,
+                COALESCE((SELECT COUNT(DISTINCT ua.user_id) FROM user_assignments ua WHERE ua.court_id = :id AND ua.is_active = TRUE), 0)::INT AS assigned_staff,
+                COALESCE((SELECT COUNT(DISTINCT cs.case_id) FROM cases cs WHERE cs.current_court_id = :id), 0)::INT AS total_cases,
+                COALESCE((
+                    SELECT COUNT(DISTINCT cb.bundle_id)
+                    FROM case_bundles cb
+                    JOIN sections sec ON sec.section_id = cb.current_section_id
+                    WHERE sec.court_id = :id
+                      AND cb.current_movement_status NOT IN ('IN_TRANSIT', 'DISPATCHED_EXTERNAL')
+                ), 0)::INT AS bundles_in_custody,
+                COALESCE((
+                    SELECT COUNT(DISTINCT d.document_id)
+                    FROM documents d
+                    JOIN sections sec ON sec.section_id = d.current_section_id
+                    WHERE sec.court_id = :id
+                      AND d.physical_presence_status IN ('DETACHED_AT_SECTION', 'RETURNED_PENDING_REINSERTION')
+                      AND d.current_movement_status <> 'IN_TRANSIT'
+                ), 0)::INT AS separate_documents"
+        );
+        $statsStmt->execute([':id' => $courtId]);
+        $stats = $statsStmt->fetch() ?: [];
+
+        $secStmt = $pdo->prepare(
+            "SELECT
+                s.section_id, s.section_code, s.section_name, s.is_active,
+                COALESCE((SELECT COUNT(*) FROM section_tables t WHERE t.section_id = s.section_id), 0)::INT AS table_count,
+                COALESCE((SELECT COUNT(DISTINCT ua.user_id) FROM user_assignments ua WHERE ua.section_id = s.section_id AND ua.is_active = TRUE), 0)::INT AS assigned_staff,
+                COALESCE((
+                    SELECT COUNT(DISTINCT cb.bundle_id)
+                    FROM case_bundles cb
+                    WHERE cb.current_section_id = s.section_id
+                      AND cb.current_movement_status NOT IN ('IN_TRANSIT', 'DISPATCHED_EXTERNAL')
+                ), 0)::INT AS current_bundles,
+                COALESCE((
+                    SELECT COUNT(DISTINCT d.document_id)
+                    FROM documents d
+                    WHERE d.current_section_id = s.section_id
+                      AND d.physical_presence_status IN ('DETACHED_AT_SECTION', 'RETURNED_PENDING_REINSERTION')
+                      AND d.current_movement_status <> 'IN_TRANSIT'
+                ), 0)::INT AS separate_documents
+             FROM sections s
+             WHERE s.court_id = :id
+             ORDER BY s.section_name ASC"
+        );
+        $secStmt->execute([':id' => $courtId]);
+
+        $fmtDate = static function (?string $ts): string {
+            if ($ts === null || trim($ts) === '') {
+                return '—';
+            }
+            try {
+                return (new DateTimeImmutable($ts))->setTimezone(new DateTimeZone('Asia/Kolkata'))->format('d M Y, h:i A') . ' IST';
+            } catch (Throwable) {
+                return substr($ts, 0, 10);
+            }
+        };
+
+        return [
+            'court' => [
+                'court_id'       => (int) $court['court_id'],
+                'court_code'     => (string) $court['court_code'],
+                'court_name'     => (string) $court['court_name'],
+                'court_category' => (string) $court['court_category'],
+                'display_order'  => (int) $court['display_order'],
+                'is_active'      => (bool) $court['is_active'],
+                'created_at_ist' => $fmtDate(isset($court['created_at']) ? (string) $court['created_at'] : null),
+                'updated_at_ist' => $fmtDate(isset($court['updated_at']) ? (string) $court['updated_at'] : null),
+            ],
+            'stats' => [
+                'section_count'      => (int) ($stats['section_count'] ?? 0),
+                'active_sections'    => (int) ($stats['active_sections'] ?? 0),
+                'table_count'        => (int) ($stats['table_count'] ?? 0),
+                'assigned_staff'     => (int) ($stats['assigned_staff'] ?? 0),
+                'total_cases'        => (int) ($stats['total_cases'] ?? 0),
+                'bundles_in_custody' => (int) ($stats['bundles_in_custody'] ?? 0),
+                'separate_documents' => (int) ($stats['separate_documents'] ?? 0),
+            ],
+            'sections' => $secStmt->fetchAll(),
+        ];
+    }
+
+    /**
      * @return array<string, mixed>|null
      */
     public static function getCourt(PDO $pdo, int $courtId): ?array
