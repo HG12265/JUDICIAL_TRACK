@@ -1,0 +1,260 @@
+/* ==========================================================================
+   JUDICIAL TRACK — Design Comparison Studio Styles
+   ========================================================================== */
+
+:root {
+    --cmp-navy: #071A33;
+    --cmp-navy-mid: #102D50;
+    --cmp-gold: #D4AF67;
+    --cmp-bg: #F3F5F8;
+    --cmp-surface: #FFFFFF;
+    --cmp-text: #172B45;
+    --cmp-muted: #5B6B82;
+    --cmp-border: #DCE3EC;
+    --cmp-font: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+
+body {
+    font-family: var(--cmp-font);
+    background: var(--cmp-bg);
+    color: var(--cmp-text);
+    line-height: 1.5;
+}
+
+.cmp-header {
+    background: var(--cmp-navy);
+    color: #FFFFFF;
+    border-bottom: 2px solid var(--cmp-gold);
+    padding: 18px clamp(16px, 4vw, 48px);
+}
+
+.cmp-header-inner {
+    max-width: 1400px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+}
+
+.cmp-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.cmp-brand img {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+}
+
+.cmp-brand-title {
+    font-size: 1.05rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    line-height: 1.15;
+}
+
+.cmp-brand-sub {
+    font-size: 0.78rem;
+    color: rgba(255, 255, 255, 0.78);
+}
+
+.cmp-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.cmp-toggle-group {
+    display: inline-flex;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 8px;
+    padding: 3px;
+}
+
+.cmp-toggle-btn {
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.85);
+    font-size: 0.82rem;
+    font-weight: 600;
+    padding: 7px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 150ms ease, color 150ms ease;
+}
+
+.cmp-toggle-btn.is-active {
+    background: var(--cmp-gold);
+    color: var(--cmp-navy);
+}
+
+.cmp-orig-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid rgba(212, 175, 103, 0.65);
+    color: #F1D69A;
+    font-size: 0.82rem;
+    font-weight: 600;
+    transition: background 150ms ease;
+}
+
+.cmp-orig-link:hover {
+    background: rgba(212, 175, 103, 0.14);
+}
+
+.cmp-main {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 28px clamp(16px, 4vw, 48px) 48px;
+}
+
+.cmp-intro {
+    margin-bottom: 24px;
+}
+
+.cmp-intro h1 {
+    font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+    font-weight: 800;
+    color: var(--cmp-navy);
+    margin-bottom: 4px;
+}
+
+.cmp-intro p {
+    font-size: 0.95rem;
+    color: var(--cmp-muted);
+    max-width: 72ch;
+}
+
+.cmp-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 24px;
+}
+
+.cmp-card {
+    background: var(--cmp-surface);
+    border: 1px solid var(--cmp-border);
+    border-radius: 14px;
+    box-shadow: 0 4px 18px rgba(7, 26, 51, 0.06);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.cmp-card-head {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--cmp-border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.cmp-model-tag {
+    display: inline-block;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: #8F6D2A;
+    background: #F8F3E9;
+    border: 1px solid rgba(197, 160, 89, 0.45);
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-bottom: 4px;
+}
+
+.cmp-card-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--cmp-navy);
+}
+
+.cmp-card-desc {
+    font-size: 0.86rem;
+    color: var(--cmp-muted);
+    margin-top: 2px;
+}
+
+.cmp-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.cmp-btn-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: 8px;
+    background: var(--cmp-navy);
+    color: #FFFFFF;
+    font-size: 0.84rem;
+    font-weight: 600;
+    transition: background 150ms ease;
+}
+
+.cmp-btn-open:hover {
+    background: var(--cmp-navy-mid);
+}
+
+.cmp-stage {
+    background: #E8ECF2;
+    padding: 18px;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    overflow: auto;
+}
+
+.cmp-frame-wrap {
+    width: 100%;
+    height: 620px;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #CBD5E1;
+    background: #FFFFFF;
+    box-shadow: 0 10px 30px rgba(7, 26, 51, 0.14);
+    transition: width 220ms ease, height 220ms ease;
+}
+
+.cmp-frame-wrap.is-tablet {
+    width: 768px;
+    max-width: 100%;
+    height: 680px;
+}
+
+.cmp-frame-wrap.is-mobile {
+    width: 390px;
+    max-width: 100%;
+    height: 700px;
+    border-radius: 26px;
+    border: 8px solid #0B1F3A;
+}
+
+.cmp-frame {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+    background: #FFFFFF;
+}
+
+.cmp-footer {
+    text-align: center;
+    padding: 18px 16px 32px;
+    font-size: 0.8rem;
+    color: var(--cmp-muted);
+}

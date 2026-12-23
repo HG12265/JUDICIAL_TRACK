@@ -84,10 +84,14 @@ final class HomepageRegressionRunner
         $this->assertTrue(
             str_contains($homeHtml, 'JUDICIAL TRACK')
             && str_contains($homeHtml, 'Salem District Judiciary')
-            && str_contains($homeHtml, 'How Judicial Track Works')
-            && str_contains($homeHtml, 'Authorised Access Only')
+            && str_contains($homeHtml, 'Judicial File')
+            && str_contains($homeHtml, 'QR-Based Tracking')
+            && str_contains($homeHtml, 'File Movement')
+            && str_contains($homeHtml, 'Custody History')
+            && str_contains($homeHtml, 'Authorised Personnel Only')
+            && str_contains($homeHtml, 'assets/images/hero-judicial-portal.svg')
             && str_contains($homeHtml, 'href="login.php"'),
-            'Test 22b: index.php renders all Phase 01 homepage sections intact'
+            'Test 22b: index.php renders redesigned Phase UI 01 homepage sections intact'
         );
 
         $this->assertTrue(

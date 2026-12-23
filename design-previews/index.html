@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JUDICIAL TRACK — Homepage Design Comparison Studio</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/icons/brand-mark.svg">
+    <link rel="stylesheet" href="css/common.css">
+    <link rel="stylesheet" href="css/compare.css">
+</head>
+<body>
+    <header class="cmp-header">
+        <div class="cmp-header-inner">
+            <div class="cmp-brand">
+                <img src="../assets/icons/brand-mark.svg" alt="" width="38" height="38">
+                <div>
+                    <p class="cmp-brand-title">JUDICIAL TRACK</p>
+                    <p class="cmp-brand-sub">Phase UI 01.1 &mdash; Homepage Design Comparison Studio</p>
+                </div>
+            </div>
+
+            <div class="cmp-controls">
+                <div class="cmp-toggle-group" role="group" aria-label="Preview viewport size">
+                    <button type="button" class="cmp-toggle-btn is-active" data-viewport="desktop" aria-pressed="true">Desktop</button>
+                    <button type="button" class="cmp-toggle-btn" data-viewport="tablet" aria-pressed="false">Tablet (768px)</button>
+                    <button type="button" class="cmp-toggle-btn" data-viewport="mobile" aria-pressed="false">Mobile (390px)</button>
+                </div>
+                <a class="cmp-orig-link" href="../index.php" target="_blank" rel="noopener">View Live Homepage &rarr;</a>
+            </div>
+        </div>
+    </header>
+
+    <main class="cmp-main">
+        <div class="cmp-intro">
+            <h1>Compare Three Distinct Homepage Designs</h1>
+            <p>
+                Switch between Desktop, Tablet, and Mobile frames above, or open any model full-screen.
+                Your live production homepage (<code>index.php</code>) has not been modified.
+            </p>
+        </div>
+
+        <div class="cmp-grid">
+            <section class="cmp-card" aria-labelledby="cmp-m1">
+                <div class="cmp-card-head">
+                    <div>
+                        <span class="cmp-model-tag">Model 01 &middot; Recommended</span>
+                        <h2 class="cmp-card-title" id="cmp-m1">Midnight Judiciary</h2>
+                        <p class="cmp-card-desc">White header, full-bleed midnight navy hero, blended twilight courthouse visual, gold CTA, overlapping white feature cards.</p>
+                    </div>
+                    <div class="cmp-card-actions">
+                        <a class="cmp-btn-open" href="model-01-midnight.html" target="_blank" rel="noopener">Open Full Preview &rarr;</a>
+                    </div>
+                </div>
+                <div class="cmp-stage">
+                    <div class="cmp-frame-wrap">
+                        <iframe class="cmp-frame" src="model-01-midnight.html" title="Model 01 Midnight Judiciary Preview" loading="lazy"></iframe>
+                    </div>
+                </div>
+            </section>
+
+            <section class="cmp-card" aria-labelledby="cmp-m2">
+                <div class="cmp-card-head">
+                    <div>
+                        <span class="cmp-model-tag">Model 02</span>
+                        <h2 class="cmp-card-title" id="cmp-m2">Modern Institutional</h2>
+                        <p class="cmp-card-desc">Warm ivory &amp; white editorial layout, bright daylight courthouse architecture, deep navy pill CTA, unified feature strip.</p>
+                    </div>
+                    <div class="cmp-card-actions">
+                        <a class="cmp-btn-open" href="model-02-institutional.html" target="_blank" rel="noopener">Open Full Preview &rarr;</a>
+                    </div>
+                </div>
+                <div class="cmp-stage">
+                    <div class="cmp-frame-wrap">
+                        <iframe class="cmp-frame" src="model-02-institutional.html" title="Model 02 Modern Institutional Preview" loading="lazy"></iframe>
+                    </div>
+                </div>
+            </section>
+
+            <section class="cmp-card" aria-labelledby="cmp-m3">
+                <div class="cmp-card-head">
+                    <div>
+                        <span class="cmp-model-tag">Model 03</span>
+                        <h2 class="cmp-card-title" id="cmp-m3">Royal Judicial</h2>
+                        <p class="cmp-card-desc">Asymmetric split-screen hero, classic serif headline, antique brass scales &amp; navy case dossiers, horizontal icon-led panels.</p>
+                    </div>
+                    <div class="cmp-card-actions">
+                        <a class="cmp-btn-open" href="model-03-royal.html" target="_blank" rel="noopener">Open Full Preview &rarr;</a>
+                    </div>
+                </div>
+                <div class="cmp-stage">
+                    <div class="cmp-frame-wrap">
+                        <iframe class="cmp-frame" src="model-03-royal.html" title="Model 03 Royal Judicial Preview" loading="lazy"></iframe>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <footer class="cmp-footer">
+        JUDICIAL TRACK &middot; Salem District Judiciary &middot; Local Design Preview Studio (Do not deploy <code>design-previews/</code> to production)
+    </footer>
+
+    <script src="js/compare.js" defer></script>
+</body>
+</html>

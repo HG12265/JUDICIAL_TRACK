@@ -1,0 +1,365 @@
+/* ==========================================================================
+   MODEL 03 — ROYAL JUDICIAL
+   Asymmetric split-screen hero + Classic serif headline paired with modern
+   sans-serif + Brass scales & navy case files still-life + Horizontal panels
+   ========================================================================== */
+
+:root {
+    --m3-navy: #081930;
+    --m3-navy-panel: #0E2544;
+    --m3-gold: #C9A45A;
+    --m3-gold-bright: #E8CB8B;
+    --m3-ivory: #F7F4EC;
+    --m3-white: #FFFFFF;
+    --m3-text: #162840;
+    --m3-muted: #58687D;
+    --m3-border: #DFD8C8;
+    --m3-serif: Georgia, "Times New Roman", "Palatino Linotype", serif;
+    --m3-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    --m3-max: 1380px;
+}
+
+body {
+    font-family: var(--m3-sans);
+    background: var(--m3-ivory);
+    color: var(--m3-text);
+    display: flex;
+    flex-direction: column;
+    line-height: 1.55;
+}
+
+/* Asymmetric Split-Screen Hero */
+.m3-main {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+}
+
+.m3-split {
+    display: grid;
+    grid-template-columns: 1fr;
+    background: var(--m3-navy);
+    color: var(--m3-white);
+}
+
+.m3-left {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 20px clamp(20px, 5vw, 68px) clamp(32px, 5vw, 60px);
+    background:
+        radial-gradient(circle at 0% 0%, rgba(201, 164, 90, 0.14) 0%, transparent 45%),
+        linear-gradient(160deg, var(--m3-navy-panel) 0%, var(--m3-navy) 100%);
+}
+
+/* Integrated Branding Inside Split Left Panel */
+.m3-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid rgba(201, 164, 90, 0.25);
+    margin-bottom: clamp(28px, 5vw, 56px);
+}
+
+.m3-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.m3-brand-mark {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+}
+
+.m3-brand-name {
+    font-family: var(--m3-serif);
+    font-size: clamp(1rem, 1.6vw, 1.2rem);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--m3-white);
+    line-height: 1.15;
+    white-space: nowrap;
+}
+
+.m3-brand-sub {
+    font-size: 0.72rem;
+    letter-spacing: 0.05em;
+    color: var(--m3-gold-bright);
+    white-space: nowrap;
+}
+
+.m3-header-link {
+    display: none;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--m3-gold-bright);
+    border-bottom: 1px solid rgba(232, 203, 139, 0.5);
+    padding-bottom: 2px;
+    white-space: nowrap;
+}
+
+.m3-header-link:hover {
+    color: var(--m3-white);
+    border-color: var(--m3-white);
+}
+
+.m3-copy {
+    max-width: 520px;
+}
+
+.m3-eyebrow {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    color: var(--m3-gold);
+    margin-bottom: 14px;
+}
+
+.m3-title {
+    font-family: var(--m3-serif);
+    font-size: clamp(2.15rem, 5vw, 3.85rem);
+    font-weight: 700;
+    line-height: 1.08;
+    letter-spacing: -0.01em;
+    color: var(--m3-white);
+    margin-bottom: 20px;
+}
+
+.m3-gold-rule {
+    width: 68px;
+    height: 2px;
+    background: linear-gradient(90deg, var(--m3-gold) 0%, transparent 100%);
+    margin-bottom: 20px;
+}
+
+.m3-desc {
+    font-size: clamp(0.96rem, 1.25vw, 1.08rem);
+    line-height: 1.65;
+    color: rgba(255, 255, 255, 0.82);
+    max-width: 44ch;
+    margin-bottom: 32px;
+}
+
+.m3-btn-primary {
+    width: 100%;
+    min-height: 54px;
+    padding: 0 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    border-radius: 6px;
+    background: var(--m3-gold);
+    color: var(--m3-navy);
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    border: 1px solid #DFBD75;
+    box-shadow: 0 10px 26px rgba(201, 164, 90, 0.24);
+    transition: background-color 200ms ease, transform 200ms ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.m3-btn-primary svg {
+    transition: transform 200ms ease;
+}
+
+.m3-btn-primary:hover {
+    background: var(--m3-gold-bright);
+    transform: translateY(-1px);
+}
+
+.m3-btn-primary:hover svg {
+    transform: translateX(4px);
+}
+
+.m3-left-foot {
+    margin-top: 28px;
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+/* Right Still-Life Artwork Panel */
+.m3-right {
+    position: relative;
+    min-height: 280px;
+    background: #061224;
+    overflow: hidden;
+}
+
+.m3-right img {
+    width: 100%;
+    height: 100%;
+    max-height: 440px;
+    object-fit: cover;
+    display: block;
+}
+
+.m3-right::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(8, 25, 48, 0.28) 0%, transparent 25%, rgba(8, 25, 48, 0.4) 100%);
+    pointer-events: none;
+}
+
+/* Distinctive Horizontal Icon-Led Feature Panels */
+.m3-features {
+    background: var(--m3-ivory);
+    padding: clamp(28px, 4vw, 48px) clamp(18px, 4vw, 56px);
+}
+
+.m3-features-inner {
+    max-width: var(--m3-max);
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+}
+
+.m3-panel {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    background: var(--m3-white);
+    border: 1px solid var(--m3-border);
+    border-left: 4px solid var(--m3-navy);
+    border-radius: 10px;
+    padding: 20px 22px;
+    box-shadow: 0 4px 16px rgba(8, 25, 48, 0.05);
+    transition: border-left-color 200ms ease, transform 200ms ease;
+}
+
+.m3-panel:hover {
+    border-left-color: var(--m3-gold);
+    transform: translateY(-2px);
+}
+
+.m3-panel-icon {
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    background: var(--m3-navy);
+    color: var(--m3-gold-bright);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.m3-panel-title {
+    font-family: var(--m3-serif);
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--m3-navy);
+    margin-bottom: 3px;
+}
+
+.m3-panel-desc {
+    font-size: 0.87rem;
+    line-height: 1.48;
+    color: var(--m3-muted);
+}
+
+/* Footer */
+.m3-footer {
+    background: var(--m3-white);
+    border-top: 1px solid var(--m3-border);
+    padding: 18px clamp(18px, 4vw, 56px);
+}
+
+.m3-footer-inner {
+    max-width: var(--m3-max);
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: center;
+    font-size: 0.8rem;
+    color: var(--m3-muted);
+}
+
+.m3-footer-brand {
+    font-family: var(--m3-serif);
+    font-weight: 700;
+    color: var(--m3-navy);
+    letter-spacing: 0.06em;
+}
+
+/* Entrance Motion */
+.jt-anim-ready .m3-copy,
+.jt-anim-ready .m3-right {
+    animation: m3-in 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.jt-anim-ready .m3-right {
+    animation-delay: 80ms;
+}
+
+@keyframes m3-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Responsive Breakpoints */
+@media (min-width: 480px) {
+    .m3-header-link {
+        display: inline-block;
+    }
+
+    .m3-btn-primary {
+        width: auto;
+        min-width: 210px;
+    }
+}
+
+@media (min-width: 768px) {
+    .m3-features-inner {
+        grid-template-columns: repeat(3, 1fr);
+        gap: 18px;
+    }
+
+    .m3-panel {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 14px;
+    }
+
+    .m3-footer-inner {
+        flex-direction: row;
+        justify-content: space-between;
+        text-align: left;
+    }
+}
+
+@media (min-width: 1024px) {
+    .m3-split {
+        grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+        min-height: min(640px, 76svh);
+    }
+
+    .m3-right {
+        min-height: 100%;
+    }
+
+    .m3-right img {
+        max-height: none;
+        height: 100%;
+    }
+
+    .m3-right::after {
+        background: linear-gradient(90deg, rgba(8, 25, 48, 0.35) 0%, transparent 22%);
+    }
+
+    .m3-panel {
+        flex-direction: row;
+        align-items: center;
+    }
+}
