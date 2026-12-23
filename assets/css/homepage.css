@@ -360,9 +360,9 @@ html {
 .jt-hero-mobile-art img {
     width: 100%;
     height: auto;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: 16 / 10;
     object-fit: cover;
-    object-position: right center;
+    object-position: center 22%;
     display: block;
 }
 
@@ -599,7 +599,7 @@ html {
     }
 }
 
-/* Desktop Full-Bleed Seamlessly Blended Courthouse Scene */
+/* Desktop Split Hero — Headline on Left, Unobstructed Full Salem Court Arch on Right */
 @media (min-width: 1024px) {
     .jt-container {
         padding-left: max(48px, env(safe-area-inset-left));
@@ -607,31 +607,58 @@ html {
     }
 
     .jt-hero {
-        min-height: clamp(540px, 66svh, 690px);
+        min-height: clamp(500px, 62svh, 620px);
         display: flex;
         align-items: center;
-        padding-top: 64px;
-        padding-bottom: 124px;
-        background-image:
-            linear-gradient(90deg, rgba(6, 24, 46, 0.96) 0%, rgba(10, 35, 66, 0.80) 36%, rgba(10, 35, 66, 0.14) 70%, rgba(6, 24, 46, 0.24) 100%),
-            linear-gradient(180deg, rgba(6, 24, 46, 0.25) 0%, transparent 25%, rgba(6, 24, 46, 0.35) 100%),
-            url("../images/hero-courthouse-midnight.jpg");
-        background-repeat: no-repeat;
-        background-position: right center;
-        background-size: cover;
+        padding-top: 44px;
+        padding-bottom: 92px;
+        background: linear-gradient(135deg, var(--jt-navy-dark) 0%, var(--jt-navy) 58%, var(--jt-navy-mid) 100%);
+    }
+
+    .jt-hero-bg-overlay {
+        opacity: 0.45;
     }
 
     .jt-hero-inner {
-        grid-template-columns: minmax(0, 48%) minmax(0, 52%);
+        grid-template-columns: minmax(0, 44%) minmax(0, 56%);
+        gap: 44px;
+        align-items: center;
+    }
+
+    .jt-hero-title {
+        font-size: clamp(2.8rem, 4.1vw, 4rem);
+        margin-bottom: 18px;
+    }
+
+    .jt-hero-desc {
+        margin-bottom: 28px;
     }
 
     .jt-hero-mobile-art {
-        display: none;
+        display: block;
+        border-radius: 14px;
+        overflow: hidden;
+        border: 1px solid rgba(216, 181, 106, 0.42);
+        box-shadow: 0 22px 54px rgba(0, 0, 0, 0.42);
+        background-color: var(--jt-navy-dark);
+    }
+
+    .jt-hero-mobile-art img {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 3 / 2;
+        object-fit: cover;
+        object-position: center top;
+        display: block;
+    }
+
+    .jt-hero-mobile-art::after {
+        background: linear-gradient(180deg, transparent 78%, rgba(6, 24, 46, 0.22) 100%);
     }
 
     .jt-features {
-        margin-top: -58px;
-        padding-bottom: 60px;
+        margin-top: -50px;
+        padding-bottom: 52px;
     }
 
     .jt-cards-grid {

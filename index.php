@@ -8,7 +8,7 @@ declare(strict_types=1);
     <meta name="description" content="JUDICIAL TRACK — Physical Case File and Document Tracking System for Salem District Judiciary. Authorised personnel only.">
     <title>JUDICIAL TRACK — Salem District Judiciary</title>
     <link rel="icon" type="image/svg+xml" href="assets/icons/brand-mark.svg">
-    <link rel="stylesheet" href="assets/css/homepage.css?v=2.0">
+    <link rel="stylesheet" href="assets/css/homepage.css?v=2.2">
 </head>
 <body class="jt-v2-body">
     <a class="jt-skip-link" href="#main-content">Skip to main content</a>
@@ -69,13 +69,13 @@ declare(strict_types=1);
                     </div>
                 </div>
 
-                <!-- Mobile/Tablet integrated artwork (desktop uses seamless full-bleed background) -->
-                <div class="jt-hero-mobile-art" aria-hidden="true">
+                <!-- Mobile/Tablet & Desktop Split Artwork (never overlaps headline) -->
+                <div class="jt-hero-mobile-art">
                     <img
-                        src="assets/images/hero-courthouse-midnight.jpg"
-                        alt=""
-                        width="1280"
-                        height="720"
+                        src="assets/images/salem-court-arch.jpg"
+                        alt="Integrated Court Complex, Salem entrance arch."
+                        width="1408"
+                        height="928"
                         decoding="async"
                     >
                 </div>
