@@ -1,37 +1,26 @@
 /* ==========================================================================
-   JUDICIAL TRACK — Phase UI 01 Complete Homepage Redesign V2
-   Full-width midnight navy cinematic hero, integrated twilight courthouse
-   architecture, high-contrast gold CTA, overlapping white feature cards.
+   JUDICIAL TRACK — Official Bright Government Portal Homepage (V3)
+   Inspired by calm, airy, authoritative institutional design:
+   Soft cool slate background, crisp white rounded hero surface,
+   circular framed Salem Integrated Court Complex arch, pill navy CTA.
    Strictly scoped (.jt-*) so internal portal pages remain untouched.
    ========================================================================== */
 
 :root {
-    /* Core Palette */
-    --jt-navy-dark: #06182E;
-    --jt-navy: #0A2342;
-    --jt-navy-mid: #123458;
-    --jt-gold: #D8B56A;
-    --jt-gold-light: #F0D69A;
-    --jt-gold-dark: #B68F40;
-    --jt-gold-soft: #FBF6EA;
-    --jt-cta-text: #081B33;
-    --jt-bg: #F4F6F9;
+    --jt-navy: #0B1F3A;
+    --jt-navy-hover: #17365D;
+    --jt-slate: #4F5D75;
+    --jt-muted: #64748B;
+    --jt-gold: #C5A059;
+    --jt-gold-soft: #F8F3E8;
+    --jt-bg: #F3F5F9;
     --jt-surface: #FFFFFF;
-    --jt-text: #152840;
-    --jt-muted: #5A6B82;
-    --jt-border: #E2E7EE;
-
-    /* Typography */
-    --jt-serif: Georgia, "Palatino Linotype", "Book Antiqua", "Times New Roman", serif;
-    --jt-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-
-    /* Layout & Motion */
-    --jt-container-max: 1440px;
-    --jt-ease: 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+    --jt-border: #E5E9F0;
+    --jt-text: #111827;
+    --jt-font: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    --jt-container-max: 1560px;
+    --jt-ease: 200ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-
-/* Base Reset
-   ========================================================================== */
 
 *,
 *::before,
@@ -44,12 +33,12 @@ html {
     text-size-adjust: 100%;
 }
 
-.jt-v2-body {
+.jt-v3-body {
     margin: 0;
     min-height: 100svh;
     display: flex;
     flex-direction: column;
-    font-family: var(--jt-sans);
+    font-family: var(--jt-font);
     font-size: 16px;
     line-height: 1.55;
     color: var(--jt-text);
@@ -57,24 +46,22 @@ html {
     -webkit-font-smoothing: antialiased;
 }
 
-.jt-v2-body h1,
-.jt-v2-body h2,
-.jt-v2-body p {
+:where(.jt-v3-body) :is(h1, h2, p) {
     margin: 0;
 }
 
-.jt-v2-body img,
-.jt-v2-body svg {
+.jt-v3-body img,
+.jt-v3-body svg {
     display: block;
     max-width: 100%;
 }
 
-.jt-v2-body a {
+.jt-v3-body a {
     text-decoration: none;
 }
 
-.jt-v2-body :focus-visible {
-    outline: 3px solid var(--jt-gold);
+.jt-v3-body :focus-visible {
+    outline: 2.5px solid var(--jt-gold);
     outline-offset: 3px;
 }
 
@@ -83,10 +70,9 @@ html {
     left: -9999px;
     top: 10px;
     z-index: 100;
-    padding: 10px 18px;
-    background: var(--jt-navy-dark);
-    color: var(--jt-surface);
-    border: 1px solid var(--jt-gold);
+    padding: 10px 16px;
+    background: var(--jt-navy);
+    color: #FFFFFF;
     border-radius: 6px;
     font-size: 0.875rem;
     font-weight: 600;
@@ -96,33 +82,23 @@ html {
     left: 16px;
 }
 
-/* Wider Responsive Container
-   ========================================================================== */
-
 .jt-container {
     width: 100%;
     max-width: var(--jt-container-max);
     margin-left: auto;
     margin-right: auto;
-    padding-left: max(18px, env(safe-area-inset-left));
-    padding-right: max(18px, env(safe-area-inset-right));
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
 }
 
-/* 1. Premium White Institutional Header (~80px desktop)
+/* 1. Clean Official White Header
    ========================================================================== */
 
 .jt-header {
     background-color: var(--jt-surface);
-    position: relative;
-    z-index: 20;
+    border-bottom: 1px solid var(--jt-border);
+    box-shadow: 0 1px 4px rgba(11, 31, 58, 0.035);
     padding-top: env(safe-area-inset-top);
-}
-
-.jt-header::after {
-    content: "";
-    display: block;
-    height: 2px;
-    background: linear-gradient(90deg, var(--jt-gold-dark) 0%, var(--jt-gold-light) 50%, var(--jt-gold-dark) 100%);
 }
 
 .jt-header-inner {
@@ -138,13 +114,14 @@ html {
 .jt-brand {
     display: inline-flex;
     align-items: center;
-    gap: 12px;
+    gap: 11px;
     min-width: 0;
 }
 
 .jt-brand-mark {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
+    object-fit: contain;
     flex-shrink: 0;
 }
 
@@ -155,19 +132,17 @@ html {
 }
 
 .jt-brand-name {
-    font-family: var(--jt-serif);
-    font-size: 1.05rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
+    font-size: 1rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
     line-height: 1.15;
-    color: var(--jt-navy-dark);
+    color: var(--jt-navy);
     white-space: nowrap;
 }
 
 .jt-brand-sub {
-    font-size: 0.74rem;
-    font-weight: 600;
-    letter-spacing: 0.03em;
+    font-size: 0.75rem;
+    font-weight: 500;
     color: var(--jt-muted);
     line-height: 1.25;
     white-space: nowrap;
@@ -175,21 +150,20 @@ html {
     text-overflow: ellipsis;
 }
 
-/* Explicit High-Contrast Buttons (all link states protected)
+/* Pill Buttons (explicit contrast across all link states)
    ========================================================================== */
 
 .jt-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 10px;
-    font-family: var(--jt-sans);
-    font-weight: 700;
+    gap: 9px;
+    font-family: inherit;
+    font-weight: 600;
     line-height: 1;
-    border-radius: 8px;
+    border-radius: 999px;
     border: 1px solid transparent;
     cursor: pointer;
-    opacity: 1;
     transition: background-color var(--jt-ease), border-color var(--jt-ease), box-shadow var(--jt-ease), transform var(--jt-ease);
     -webkit-tap-highlight-color: transparent;
 }
@@ -200,25 +174,23 @@ html {
 }
 
 .jt-btn:hover .jt-btn-arrow {
-    transform: translateX(4px);
+    transform: translateX(3px);
 }
 
 .jt-btn:active {
     transform: translateY(1px);
 }
 
-/* Header Navy Button — hidden on tiny phones (<480px); gold hero button is visible above the fold */
 .jt-btn-header,
 .jt-btn-header:link,
 .jt-btn-header:visited {
     display: none;
-    min-height: 46px;
+    min-height: 42px;
     padding: 0 22px;
-    font-size: 0.9rem;
+    font-size: 0.875rem;
     color: #FFFFFF;
     background-color: var(--jt-navy);
     border-color: var(--jt-navy);
-    box-shadow: 0 2px 8px rgba(6, 24, 46, 0.14);
     white-space: nowrap;
 }
 
@@ -226,196 +198,224 @@ html {
 .jt-btn-header:focus-visible,
 .jt-btn-header:active {
     color: #FFFFFF;
-    background-color: var(--jt-navy-mid);
-    border-color: var(--jt-navy-mid);
+    background-color: var(--jt-navy-hover);
+    border-color: var(--jt-navy-hover);
 }
 
-/* Primary Gold CTA — guaranteed high-contrast dark navy text (#081B33) on #D8B56A */
-.jt-btn-gold,
-.jt-btn-gold:link,
-.jt-btn-gold:visited {
+.jt-btn-primary,
+.jt-btn-primary:link,
+.jt-btn-primary:visited {
     width: 100%;
     min-height: 52px;
     padding: 0 32px;
-    font-size: 1rem;
-    letter-spacing: 0.015em;
-    color: #081B33;
-    background-color: #D8B56A;
-    border-color: #C79F4B;
-    box-shadow: 0 8px 24px rgba(216, 181, 106, 0.30);
+    font-size: 0.98rem;
+    color: #FFFFFF;
+    background-color: var(--jt-navy);
+    border-color: var(--jt-navy);
+    box-shadow: 0 8px 20px rgba(11, 31, 58, 0.16);
 }
 
-.jt-btn-gold:hover,
-.jt-btn-gold:focus-visible,
-.jt-btn-gold:active {
-    color: #06182E;
-    background-color: #E7CA85;
-    border-color: #D8B56A;
-    box-shadow: 0 12px 30px rgba(216, 181, 106, 0.42);
+.jt-btn-primary:hover,
+.jt-btn-primary:focus-visible,
+.jt-btn-primary:active {
+    color: #FFFFFF;
+    background-color: var(--jt-navy-hover);
+    border-color: var(--jt-navy-hover);
+    box-shadow: 0 12px 26px rgba(11, 31, 58, 0.22);
     transform: translateY(-1px);
 }
 
-/* Main Content Wrapper
+/* Main
    ========================================================================== */
 
 .jt-main {
     flex: 1 0 auto;
     display: flex;
     flex-direction: column;
+    justify-content: center;
 }
 
-/* 2. Full-Width Cinematic Midnight Navy Hero
+/* 2. Airy Bright Official Hero Surface
    ========================================================================== */
 
-.jt-hero {
+.jt-hero-section {
+    padding-top: 18px;
+    padding-bottom: 18px;
+}
+
+.jt-hero-surface {
     position: relative;
-    background: linear-gradient(140deg, var(--jt-navy-dark) 0%, var(--jt-navy) 55%, var(--jt-navy-mid) 100%);
-    color: #FFFFFF;
     overflow: hidden;
-    padding-top: clamp(32px, 5vw, 72px);
-    padding-bottom: clamp(28px, 5vw, 128px);
-}
-
-/* Subtle architectural grid texture */
-.jt-hero-bg-overlay {
-    position: absolute;
-    inset: 0;
-    background-image:
-        linear-gradient(to right, rgba(216, 181, 106, 0.05) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(216, 181, 106, 0.035) 1px, transparent 1px);
-    background-size: 96px 96px;
-    pointer-events: none;
-    z-index: 1;
-}
-
-.jt-hero-inner {
-    position: relative;
-    z-index: 2;
+    background:
+        radial-gradient(circle at 76% 50%, rgba(248, 243, 232, 0.85) 0%, rgba(255, 255, 255, 0) 46%),
+        var(--jt-surface);
+    border: 1px solid var(--jt-border);
+    border-top: 3px solid var(--jt-gold);
+    border-radius: 24px;
+    padding: 32px 24px;
+    box-shadow: 0 12px 36px rgba(11, 31, 58, 0.055);
     display: grid;
     grid-template-columns: 1fr;
-    gap: 28px;
+    gap: 32px;
     align-items: center;
 }
 
 .jt-hero-copy {
-    max-width: 620px;
+    position: relative;
+    z-index: 2;
+    max-width: 560px;
 }
 
 .jt-eyebrow {
     display: inline-flex;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
     font-size: 0.74rem;
     font-weight: 700;
-    letter-spacing: 0.16em;
-    color: var(--jt-gold-light);
-    margin-bottom: 16px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: #7D6229;
+    background-color: var(--jt-gold-soft);
+    border: 1px solid rgba(197, 160, 89, 0.42);
+    padding: 6px 14px;
+    border-radius: 999px;
+    margin-bottom: 22px;
 }
 
-.jt-eyebrow-rule {
-    width: 34px;
-    height: 2px;
+.jt-eyebrow::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
     background-color: var(--jt-gold);
-    border-radius: 2px;
     flex-shrink: 0;
 }
 
 .jt-hero-title {
-    font-family: var(--jt-serif);
-    font-size: clamp(2.15rem, 5.4vw, 4.5rem);
-    font-weight: 600;
-    line-height: 1.08;
-    letter-spacing: -0.015em;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
     margin-bottom: 20px;
 }
 
-.jt-title-white {
-    color: #FFFFFF;
+.jt-title-primary {
+    font-size: clamp(2.05rem, 5.2vw, 3.55rem);
+    font-weight: 800;
+    line-height: 1.06;
+    letter-spacing: -0.028em;
+    color: var(--jt-navy);
 }
 
-.jt-title-gold {
-    color: var(--jt-gold);
+.jt-title-secondary {
+    font-size: clamp(1.18rem, 2.25vw, 1.78rem);
+    font-weight: 500;
+    line-height: 1.3;
+    color: var(--jt-slate);
+    letter-spacing: -0.01em;
+    padding-bottom: 18px;
+    position: relative;
+}
+
+.jt-title-secondary::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 56px;
+    height: 2.5px;
+    border-radius: 2px;
+    background-color: var(--jt-gold);
 }
 
 .jt-hero-desc {
-    font-size: clamp(0.97rem, 1.35vw, 1.15rem);
-    line-height: 1.65;
-    color: rgba(255, 255, 255, 0.85);
-    max-width: 48ch;
-    margin-bottom: 32px;
+    font-size: clamp(0.95rem, 1.2vw, 1.06rem);
+    line-height: 1.72;
+    color: var(--jt-muted);
+    max-width: 50ch;
+    margin-bottom: 34px;
 }
 
 .jt-hero-cta {
     width: 100%;
 }
 
-/* Integrated Mobile/Tablet Artwork (seamless fade into hero navy) */
-.jt-hero-mobile-art {
+/* Circular Framed Salem Court Arch with Concentric Gold Halo */
+.jt-hero-media {
     position: relative;
-    width: 100%;
-    overflow: hidden;
-    border-radius: 10px;
+    z-index: 2;
+    display: flex;
+    justify-content: center;
+    align-items: center;
 }
 
-.jt-hero-mobile-art img {
+.jt-arch-circle-ring {
+    padding: 10px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(197, 160, 89, 0.58);
+    background: linear-gradient(145deg, #FFFFFF 0%, #F8F3E8 100%);
+    box-shadow:
+        0 0 0 12px rgba(248, 243, 232, 0.72),
+        0 0 0 13px rgba(197, 160, 89, 0.22),
+        0 26px 60px rgba(11, 31, 58, 0.14);
+    width: min(100%, 284px);
+}
+
+.jt-arch-circle {
     width: 100%;
-    height: auto;
-    aspect-ratio: 16 / 10;
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    overflow: hidden;
+    background-color: #E8EDF4;
+}
+
+.jt-arch-circle img {
+    width: 100%;
+    height: 100%;
     object-fit: cover;
-    object-position: center 22%;
+    object-position: center 14%;
     display: block;
 }
 
-.jt-hero-mobile-art::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(180deg, rgba(6, 24, 46, 0.35) 0%, transparent 30%, rgba(6, 24, 46, 0.25) 100%);
-    pointer-events: none;
-}
-
-/* 3. Three Independent Premium Feature Cards
+/* 3. Clean Minimal Feature Highlights
    ========================================================================== */
 
 .jt-features {
-    position: relative;
-    z-index: 5;
-    padding-top: 24px;
-    padding-bottom: 44px;
+    padding-top: 2px;
+    padding-bottom: 26px;
 }
 
 .jt-cards-grid {
     display: grid;
     grid-template-columns: 1fr;
-    gap: 14px;
+    gap: 12px;
 }
 
 .jt-card {
     background-color: var(--jt-surface);
     border: 1px solid var(--jt-border);
-    border-top: 3px solid var(--jt-gold);
     border-radius: 16px;
     padding: 20px 22px;
-    box-shadow: 0 10px 28px rgba(6, 24, 46, 0.08);
     display: flex;
     align-items: flex-start;
     gap: 16px;
-    transition: transform var(--jt-ease), box-shadow var(--jt-ease);
+    box-shadow: 0 4px 14px rgba(11, 31, 58, 0.04);
+    transition: transform var(--jt-ease), box-shadow var(--jt-ease), border-color var(--jt-ease);
 }
 
 .jt-card:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 16px 36px rgba(6, 24, 46, 0.12);
+    transform: translateY(-2px);
+    box-shadow: 0 10px 26px rgba(11, 31, 58, 0.08);
+    border-color: rgba(197, 160, 89, 0.65);
 }
 
 .jt-card-icon {
-    width: 48px;
-    height: 48px;
+    width: 46px;
+    height: 46px;
     flex-shrink: 0;
     border-radius: 12px;
     background-color: var(--jt-gold-soft);
-    border: 1px solid rgba(216, 181, 106, 0.5);
-    color: var(--jt-navy-dark);
+    border: 1px solid rgba(197, 160, 89, 0.35);
+    color: var(--jt-navy);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -426,88 +426,64 @@ html {
 }
 
 .jt-card-title {
-    font-size: 1.02rem;
+    font-size: 0.96rem;
     font-weight: 700;
     line-height: 1.3;
-    color: var(--jt-navy-dark);
-    margin-bottom: 4px;
+    color: var(--jt-navy);
+    margin-bottom: 3px;
 }
 
 .jt-card-desc {
-    font-size: 0.9rem;
-    line-height: 1.5;
+    font-size: 0.875rem;
+    line-height: 1.48;
     color: var(--jt-muted);
 }
 
-/* 4. Compact Deep Navy Footer
+/* 4. Minimal Footer
    ========================================================================== */
 
 .jt-footer {
-    background-color: var(--jt-navy-dark);
-    color: rgba(255, 255, 255, 0.86);
-    border-top: 2px solid var(--jt-gold);
-    padding-top: 20px;
-    padding-bottom: max(20px, env(safe-area-inset-bottom));
+    background-color: var(--jt-surface);
+    border-top: 1px solid var(--jt-border);
+    padding-top: 16px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
 }
 
 .jt-footer-inner {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 4px;
     text-align: center;
+    font-size: 0.8rem;
+    color: var(--jt-muted);
 }
 
 .jt-footer-title {
-    font-family: var(--jt-serif);
-    font-size: 0.9rem;
     font-weight: 700;
-    letter-spacing: 0.08em;
-    color: #FFFFFF;
+    color: var(--jt-navy);
 }
 
 .jt-footer-sub {
-    font-size: 0.78rem;
-    color: rgba(255, 255, 255, 0.72);
-    margin-top: 2px;
+    font-weight: 400;
+    color: var(--jt-muted);
 }
 
-.jt-footer-copy {
-    font-size: 0.78rem;
-    color: rgba(255, 255, 255, 0.84);
-}
-
-.jt-footer-notice {
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    color: var(--jt-gold);
-    margin-top: 2px;
-}
-
-/* Restrained Entrance Animations
+/* Subtle Entrance Animation
    ========================================================================== */
 
 @media (prefers-reduced-motion: no-preference) {
     .jt-is-enhanced .jt-hero-copy,
-    .jt-is-enhanced .jt-hero-mobile-art,
-    .jt-is-enhanced .jt-card {
-        animation: jt-v2-rise 340ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    .jt-is-enhanced .jt-arch-circle-ring {
+        animation: jt-v3-in 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
     }
 
-    .jt-is-enhanced .jt-card:nth-child(2) { animation-delay: 50ms; }
-    .jt-is-enhanced .jt-card:nth-child(3) { animation-delay: 100ms; }
+    .jt-is-enhanced .jt-arch-circle-ring {
+        animation-delay: 70ms;
+    }
 
-    @keyframes jt-v2-rise {
-        from { opacity: 0; transform: translateY(10px); }
+    @keyframes jt-v3-in {
+        from { opacity: 0; transform: translateY(8px); }
         to { opacity: 1; transform: translateY(0); }
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .jt-btn,
-    .jt-btn-arrow,
-    .jt-card {
-        transition: none;
     }
 }
 
@@ -521,12 +497,12 @@ html {
     }
 
     .jt-brand-mark {
-        width: 44px;
-        height: 44px;
+        width: 50px;
+        height: 50px;
     }
 
     .jt-brand-name {
-        font-size: 1.12rem;
+        font-size: 1.06rem;
     }
 }
 
@@ -541,50 +517,44 @@ html {
         width: auto;
     }
 
-    .jt-btn-gold,
-    .jt-btn-gold:link,
-    .jt-btn-gold:visited {
+    .jt-btn-primary,
+    .jt-btn-primary:link,
+    .jt-btn-primary:visited {
         width: auto;
-        min-width: 214px;
-        min-height: 56px;
-        font-size: 1.02rem;
+        min-width: 204px;
+    }
+
+    .jt-arch-circle-ring {
+        width: 340px;
     }
 }
 
 @media (min-width: 768px) {
     .jt-container {
-        padding-left: max(36px, env(safe-area-inset-left));
-        padding-right: max(36px, env(safe-area-inset-right));
+        padding-left: max(32px, env(safe-area-inset-left));
+        padding-right: max(32px, env(safe-area-inset-right));
     }
 
     .jt-header-inner {
-        min-height: 80px;
+        min-height: 76px;
     }
 
-    .jt-brand-mark {
-        width: 46px;
-        height: 46px;
+    .jt-hero-section {
+        padding-top: 24px;
+        padding-bottom: 20px;
     }
 
-    .jt-brand-name {
-        font-size: 1.24rem;
-    }
-
-    .jt-features {
-        margin-top: -50px;
-        padding-top: 0;
-        padding-bottom: 56px;
+    .jt-hero-surface {
+        padding: 44px 48px;
     }
 
     .jt-cards-grid {
         grid-template-columns: repeat(3, 1fr);
-        gap: 20px;
+        gap: 18px;
     }
 
     .jt-card {
-        flex-direction: column;
-        padding: 28px 26px;
-        box-shadow: 0 14px 34px rgba(6, 24, 46, 0.1);
+        padding: 22px 22px;
     }
 
     .jt-footer-inner {
@@ -593,75 +563,28 @@ html {
         justify-content: space-between;
         text-align: left;
     }
+}
 
-    .jt-footer-meta {
-        text-align: right;
+@media (min-width: 1024px) {
+    .jt-hero-surface {
+        grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+        gap: 48px;
+        padding: 52px 68px;
+        border-radius: 28px;
+    }
+
+    .jt-arch-circle-ring {
+        width: 410px;
+        padding: 10px;
     }
 }
 
-/* Desktop Split Hero — Headline on Left, Unobstructed Full Salem Court Arch on Right */
-@media (min-width: 1024px) {
-    .jt-container {
-        padding-left: max(48px, env(safe-area-inset-left));
-        padding-right: max(48px, env(safe-area-inset-right));
+@media (min-width: 1280px) {
+    .jt-hero-surface {
+        padding: 58px 88px;
     }
 
-    .jt-hero {
-        min-height: clamp(500px, 62svh, 620px);
-        display: flex;
-        align-items: center;
-        padding-top: 44px;
-        padding-bottom: 92px;
-        background: linear-gradient(135deg, var(--jt-navy-dark) 0%, var(--jt-navy) 58%, var(--jt-navy-mid) 100%);
-    }
-
-    .jt-hero-bg-overlay {
-        opacity: 0.45;
-    }
-
-    .jt-hero-inner {
-        grid-template-columns: minmax(0, 44%) minmax(0, 56%);
-        gap: 44px;
-        align-items: center;
-    }
-
-    .jt-hero-title {
-        font-size: clamp(2.8rem, 4.1vw, 4rem);
-        margin-bottom: 18px;
-    }
-
-    .jt-hero-desc {
-        margin-bottom: 28px;
-    }
-
-    .jt-hero-mobile-art {
-        display: block;
-        border-radius: 14px;
-        overflow: hidden;
-        border: 1px solid rgba(216, 181, 106, 0.42);
-        box-shadow: 0 22px 54px rgba(0, 0, 0, 0.42);
-        background-color: var(--jt-navy-dark);
-    }
-
-    .jt-hero-mobile-art img {
-        width: 100%;
-        height: auto;
-        aspect-ratio: 3 / 2;
-        object-fit: cover;
-        object-position: center top;
-        display: block;
-    }
-
-    .jt-hero-mobile-art::after {
-        background: linear-gradient(180deg, transparent 78%, rgba(6, 24, 46, 0.22) 100%);
-    }
-
-    .jt-features {
-        margin-top: -50px;
-        padding-bottom: 52px;
-    }
-
-    .jt-cards-grid {
-        gap: 24px;
+    .jt-arch-circle-ring {
+        width: 460px;
     }
 }

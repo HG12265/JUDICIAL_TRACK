@@ -84,15 +84,15 @@ final class HomepageRegressionRunner
         $this->assertTrue(
             str_contains($homeHtml, 'JUDICIAL TRACK')
             && str_contains($homeHtml, 'Salem District Judiciary')
-            && str_contains($homeHtml, 'Judicial File')
+            && str_contains($homeHtml, 'Judicial File Tracking System')
             && str_contains($homeHtml, 'QR-Based Tracking')
             && str_contains($homeHtml, 'File Movement')
             && str_contains($homeHtml, 'Custody History')
             && str_contains($homeHtml, 'Authorised Personnel Only')
             && str_contains($homeHtml, 'assets/images/salem-court-arch.jpg')
-            && str_contains($homeHtml, 'jt-btn-gold')
+            && str_contains($homeHtml, 'jt-btn-primary')
             && str_contains($homeHtml, 'href="login.php"'),
-            'Test 22b: index.php renders redesigned Phase UI 01 V2 homepage sections intact'
+            'Test 22b: index.php renders Official Bright Government Portal V3 homepage intact'
         );
 
         $this->assertTrue(
