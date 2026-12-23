@@ -8,7 +8,23 @@
 
     var shell = document.getElementById('admin-shell');
     var toggleBtn = document.getElementById('sidebar-toggle');
+    var closeBtn = document.getElementById('sidebar-close');
+    var backdrop = document.getElementById('sidebar-backdrop');
     var mobileQuery = window.matchMedia('(max-width: 960px)');
+
+    function closeMobileDrawer(restoreFocus) {
+        if (!shell) {
+            return;
+        }
+        shell.classList.remove('is-mobile-open');
+        document.body.style.overflow = '';
+        if (toggleBtn) {
+            toggleBtn.setAttribute('aria-expanded', 'false');
+            if (restoreFocus) {
+                toggleBtn.focus();
+            }
+        }
+    }
 
     if (shell && toggleBtn) {
         try {
@@ -24,6 +40,10 @@
             if (mobileQuery.matches) {
                 var open = shell.classList.toggle('is-mobile-open');
                 toggleBtn.setAttribute('aria-expanded', String(open));
+                document.body.style.overflow = open ? 'hidden' : '';
+                if (open && closeBtn) {
+                    closeBtn.focus();
+                }
             } else {
                 var collapsed = shell.classList.toggle('is-sidebar-collapsed');
                 toggleBtn.setAttribute('aria-expanded', String(!collapsed));
@@ -35,13 +55,27 @@
             }
         });
 
-        document.addEventListener('click', function (event) {
-            if (mobileQuery.matches && shell.classList.contains('is-mobile-open')) {
-                var sidebar = document.getElementById('admin-sidebar');
-                if (sidebar && !sidebar.contains(event.target) && event.target !== toggleBtn) {
-                    shell.classList.remove('is-mobile-open');
-                    toggleBtn.setAttribute('aria-expanded', 'false');
-                }
+        if (closeBtn) {
+            closeBtn.addEventListener('click', function () {
+                closeMobileDrawer(true);
+            });
+        }
+
+        if (backdrop) {
+            backdrop.addEventListener('click', function () {
+                closeMobileDrawer(true);
+            });
+        }
+
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && mobileQuery.matches && shell.classList.contains('is-mobile-open')) {
+                closeMobileDrawer(true);
+            }
+        });
+
+        mobileQuery.addEventListener('change', function (ev) {
+            if (!ev.matches && shell.classList.contains('is-mobile-open')) {
+                closeMobileDrawer(false);
             }
         });
     }
