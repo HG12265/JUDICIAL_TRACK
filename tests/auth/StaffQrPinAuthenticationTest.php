@@ -435,37 +435,37 @@ final class StaffQrPinAuthenticationTestRunner
                 $dup = StaffQrAuthService::activatePinAndLogin($pdo, (string) $scanActive['challenge_token'], $staffPassword, '094713', '094713', '127.0.0.1', 'TestUA', 'sqr11-dup');
                 $this->assert(!$dup['ok'], 'Already-activated credential cannot repeat first-time setup');
 
-                // Forgot Secret PIN recovery resets PIN and rejects old PIN
-                $scanReset = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '127.0.0.1', 'sqr11-rst');
-                $rstOk = StaffQrAuthService::resetPinAndLogin($pdo, (string) $scanReset['challenge_token'], $staffPassword, '094713', '094713', '127.0.0.1', 'TestUA', 'sqr11-rst');
+                // Forgot Secret PIN recovery resets PIN and rejects old PIN (distinct test IPs avoid hitting shared 127.0.0.1 suite window)
+                $scanReset = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '10.1.0.1', 'sqr11-rst');
+                $rstOk = StaffQrAuthService::resetPinAndLogin($pdo, (string) $scanReset['challenge_token'], $staffPassword, '094713', '094713', '10.1.0.1', 'TestUA', 'sqr11-rst');
                 $this->assert($rstOk['ok'], 'Forgot Secret PIN recovery succeeds');
 
-                $scanOldPin = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '127.0.0.1', 'sqr11-old');
-                $oldPinFail = StaffQrAuthService::verifyChallengeAndLogin($pdo, (string) $scanOldPin['challenge_token'], '083625', '127.0.0.1', 'TestUA', 'sqr11-old');
+                $scanOldPin = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '10.1.0.2', 'sqr11-old');
+                $oldPinFail = StaffQrAuthService::verifyChallengeAndLogin($pdo, (string) $scanOldPin['challenge_token'], '083625', '10.1.0.2', 'TestUA', 'sqr11-old');
                 $this->assert(!$oldPinFail['ok'], 'Previous PIN rejected after reset');
 
-                $scanNewPin = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '127.0.0.1', 'sqr11-new');
-                $newPinOk = StaffQrAuthService::verifyChallengeAndLogin($pdo, (string) $scanNewPin['challenge_token'], '094713', '127.0.0.1', 'TestUA', 'sqr11-new');
+                $scanNewPin = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '10.1.0.3', 'sqr11-new');
+                $newPinOk = StaffQrAuthService::verifyChallengeAndLogin($pdo, (string) $scanNewPin['challenge_token'], '094713', '10.1.0.3', 'TestUA', 'sqr11-new');
                 $this->assert($newPinOk['ok'], 'New PIN succeeds after reset');
 
                 // Account-wide lock blocks regular PIN login too
                 $pdo->prepare("UPDATE users SET locked_until = NOW() + INTERVAL '15 minutes' WHERE user_id = :uid")->execute([':uid' => $staffUserId]);
-                $scanLocked = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '127.0.0.1', 'sqr11-lock');
-                $lockedRes = StaffQrAuthService::verifyChallengeAndLogin($pdo, (string) $scanLocked['challenge_token'], '094713', '127.0.0.1', 'TestUA', 'sqr11-lock');
+                $scanLocked = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '10.1.0.4', 'sqr11-lock');
+                $lockedRes = StaffQrAuthService::verifyChallengeAndLogin($pdo, (string) $scanLocked['challenge_token'], '094713', '10.1.0.4', 'TestUA', 'sqr11-lock');
                 $this->assert(!$lockedRes['ok'], 'Account-wide lock cannot be bypassed via QR+PIN');
                 $pdo->prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE user_id = :uid')->execute([':uid' => $staffUserId]);
 
                 // Disabled QR rejected
-                StaffQrCredentialService::setEnabled($pdo, $adminUserId, $staffUserId, false, '127.0.0.1');
-                $scanDis = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '127.0.0.1', 'sqr11-dis');
-                $disRes = StaffQrAuthService::verifyChallengeAndLogin($pdo, (string) $scanDis['challenge_token'], '094713', '127.0.0.1', 'TestUA', 'sqr11-dis');
+                StaffQrCredentialService::setEnabled($pdo, $adminUserId, $staffUserId, false, '10.1.0.5');
+                $scanDis = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '10.1.0.5', 'sqr11-dis');
+                $disRes = StaffQrAuthService::verifyChallengeAndLogin($pdo, (string) $scanDis['challenge_token'], '094713', '10.1.0.5', 'TestUA', 'sqr11-dis');
                 $this->assert(!$disRes['ok'], 'Disabled QR rejected');
 
                 // Mandatory password change flag preserved on direct QR activation
                 $pdo->prepare('UPDATE users SET must_change_password = TRUE WHERE user_id = :uid')->execute([':uid' => $staffUserId]);
-                StaffQrCredentialService::setEnabled($pdo, $adminUserId, $staffUserId, true, '127.0.0.1');
-                $scanMc = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '127.0.0.1', 'sqr11-mc');
-                $mcRes = StaffQrAuthService::verifyChallengeAndLogin($pdo, (string) $scanMc['challenge_token'], '094713', '127.0.0.1', 'TestUA', 'sqr11-mc');
+                StaffQrCredentialService::setEnabled($pdo, $adminUserId, $staffUserId, true, '10.1.0.6');
+                $scanMc = StaffQrAuthService::initiateQrChallenge($pdo, $tok, '10.1.0.6', 'sqr11-mc');
+                $mcRes = StaffQrAuthService::verifyChallengeAndLogin($pdo, (string) $scanMc['challenge_token'], '094713', '10.1.0.6', 'TestUA', 'sqr11-mc');
                 $this->assert($mcRes['ok'] && ($mcRes['must_change_password'] ?? false) === true, 'Mandatory password change flag preserved');
                 $pdo->prepare('UPDATE users SET must_change_password = FALSE WHERE user_id = :uid')->execute([':uid' => $staffUserId]);
             });

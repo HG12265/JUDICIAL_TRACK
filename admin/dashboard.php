@@ -38,7 +38,7 @@ AdminLayout::begin('Dashboard', 'dashboard', $authUser, [
 <div class="dash-head">
     <div>
         <p class="dash-eyebrow">Salem District Judiciary &middot; District-Wide Administration</p>
-        <h1 class="dash-title">Dashboard Overview</h1>
+        <h1 class="dash-title">District Administration Dashboard</h1>
         <p class="dash-sub">Live organisational configuration, accounts, and administrative audit activity.</p>
     </div>
     <div class="table-actions">
