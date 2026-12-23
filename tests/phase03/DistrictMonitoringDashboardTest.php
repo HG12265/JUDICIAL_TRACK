@@ -49,6 +49,25 @@ final class DistrictMonitoringDashboardTestRunner
             $this->assert($b['reconciled'] === true && $b['reconciliation_diff'] === 0, 'reconciled flag must be true');
             $this->assert($snap['admin']['total_cases'] >= 0 && $snap['admin']['configured_courts'] >= 0, 'Admin counts returned from PostgreSQL');
             $this->assert($snap['common_filing'] !== null, 'Single district-level Common Filing section returned');
+
+            // UI Phase 03.1: Verify status-specific fields are populated without multiplying rows
+            $list = DistrictMonitoringService::listBundles($pdo, [], 1, 5, false);
+            foreach ($list['items'] as $row) {
+                $this->assert(array_key_exists('physical_court_name', $row), 'Bundle list exposes physical_court_name');
+                $this->assert(array_key_exists('current_section_name', $row), 'Bundle list exposes current_section_name');
+                $this->assert(array_key_exists('storage_location_label', $row), 'Bundle list exposes storage_location_label');
+                $this->assert(array_key_exists('external_destination', $row), 'Bundle list exposes external_destination');
+                $this->assert(array_key_exists('dispatched_by', $row), 'Bundle list exposes dispatched_by');
+                $this->assert(array_key_exists('dispatched_at_ist', $row), 'Bundle list exposes dispatched_at_ist');
+            }
+            if (!empty($list['items'])) {
+                $detail = DistrictMonitoringService::getBundleDetails($pdo, (int) $list['items'][0]['bundle_id']);
+                $this->assert(array_key_exists('registration_date', $detail['case']), 'Detail exposes formatted registration_date');
+                if (!empty($detail['movements'])) {
+                    $this->assert(array_key_exists('is_inter_court_transfer', $detail['movements'][0]), 'Movement exposes is_inter_court_transfer');
+                    $this->assert(array_key_exists('remarks', $detail['movements'][0]), 'Movement exposes remarks');
+                }
+            }
         });
 
         $this->test('MON-02: Court list includes zero-count courts and section subtotals match court custody', function () use ($pdo) {

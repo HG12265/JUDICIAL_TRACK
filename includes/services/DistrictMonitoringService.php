@@ -34,16 +34,29 @@ final class DistrictMonitoringService
         }
         try {
             $dt = new DateTimeImmutable($ts);
-            return $dt->setTimezone(new DateTimeZone('Asia/Kolkata'))->format('d M Y, h:i:s A') . ' IST';
+            return $dt->setTimezone(new DateTimeZone('Asia/Kolkata'))->format('d M Y, h:i A') . ' IST';
         } catch (Throwable) {
             return substr($ts, 0, 19);
+        }
+    }
+
+    public static function formatDate(?string $ts): string
+    {
+        if ($ts === null || trim($ts) === '') {
+            return '—';
+        }
+        try {
+            $dt = new DateTimeImmutable($ts);
+            return $dt->setTimezone(new DateTimeZone('Asia/Kolkata'))->format('d M Y');
+        } catch (Throwable) {
+            return substr($ts, 0, 10);
         }
     }
 
     public static function nowIstLabel(): string
     {
         $dt = new DateTimeImmutable('now', new DateTimeZone('Asia/Kolkata'));
-        return $dt->format('d M Y, h:i:s A') . ' IST';
+        return $dt->format('d M Y, h:i A') . ' IST';
     }
 
     private static function normalizePageSize(int $size): int
@@ -730,7 +743,13 @@ final class DistrictMonitoringService
                     sec.section_name AS current_section_name,
                     tbl.table_name AS current_table_name,
                     COALESCE((SELECT COUNT(*) FROM documents d WHERE d.bundle_id = cb.bundle_id), 0) AS doc_count,
-                    lm.source_label, lm.destination_label, lm.other_destination_text, lm.dispatched_at, lm.received_at
+                    lm.source_label, lm.destination_label, lm.other_destination_text, lm.destination_type,
+                    lm.source_court_name, lm.source_section_name,
+                    lm.destination_court_name, lm.destination_section_name,
+                    lm.dispatched_by, lm.dispatched_at, lm.received_at,
+                    sa.room_name AS storage_room, sa.rack_label AS storage_rack,
+                    sa.shelf_label AS storage_shelf, sa.position_label AS storage_position,
+                    sa.position_code AS storage_position_code, sa.stored_at
                 FROM case_bundles cb
                 JOIN cases cs ON cs.case_id = cb.case_id
                 LEFT JOIN courts oc ON oc.court_id = cs.original_court_id
@@ -745,10 +764,18 @@ final class DistrictMonitoringService
                             WHEN m.destination_type = 'OTHER' THEN 'Other' || COALESCE(': ' || NULLIF(TRIM(m.other_destination_text), ''), '')
                             ELSE COALESCE(dmc.court_name || ' — ', '') || COALESCE(dms.section_name, 'Destination')
                         END AS destination_label,
+                        m.destination_type,
                         m.other_destination_text,
+                        COALESCE(smc.court_name, 'District Common Filing') AS source_court_name,
+                        COALESCE(sms.section_name, 'Common Filing') AS source_section_name,
+                        dmc.court_name AS destination_court_name,
+                        dms.section_name AS destination_section_name,
+                        COALESCE(dsf.full_name, du.username, '—') AS dispatched_by,
                         m.dispatched_at,
                         (SELECT MAX(mr.received_at) FROM movement_receipts mr WHERE mr.movement_id = m.movement_id) AS received_at
                     FROM movements m
+                    LEFT JOIN staff dsf ON dsf.staff_id = m.dispatching_staff_id
+                    LEFT JOIN users du ON du.user_id = m.dispatched_by_user_id
                     LEFT JOIN courts smc ON smc.court_id = m.source_court_id
                     LEFT JOIN sections sms ON sms.section_id = m.source_section_id
                     LEFT JOIN courts dmc ON dmc.court_id = m.destination_court_id
@@ -757,6 +784,17 @@ final class DistrictMonitoringService
                     ORDER BY m.movement_id DESC
                     LIMIT 1
                 ) lm ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT rm.room_name, rk.rack_label, sh.shelf_label, loc.position_label, loc.position_code, s.stored_at
+                    FROM storage_assignments s
+                    JOIN storage_locations loc ON loc.location_id = s.location_id
+                    JOIN storage_shelves sh ON sh.shelf_id = loc.shelf_id
+                    JOIN storage_racks rk ON rk.rack_id = sh.rack_id
+                    JOIN storage_rooms rm ON rm.room_id = rk.room_id
+                    WHERE s.bundle_id = cb.bundle_id AND s.assignment_status = 'STORED'
+                    ORDER BY s.storage_assignment_id DESC
+                    LIMIT 1
+                ) sa ON TRUE
                 {$whereSql}
                 ORDER BY cb.bundle_id DESC
                 {$limitSql}";
@@ -766,24 +804,57 @@ final class DistrictMonitoringService
 
         $items = [];
         foreach ($stmt->fetchAll() as $r) {
+            $pos = trim((string) ($r['storage_position'] ?? ''));
+            if ($pos === '') {
+                $pos = trim((string) ($r['storage_position_code'] ?? ''));
+            }
+            $storageLabel = '—';
+            if (!empty($r['storage_room'])) {
+                $parts = [
+                    (string) $r['storage_room'],
+                    (string) ($r['storage_rack'] ?? ''),
+                    (string) ($r['storage_shelf'] ?? ''),
+                    $pos !== '' ? $pos : 'Shared Shelf',
+                ];
+                $storageLabel = implode(' / ', array_filter($parts, static fn ($v) => $v !== ''));
+            }
+            $extText = trim((string) ($r['other_destination_text'] ?? ''));
+            $extLabel = ($r['destination_type'] ?? '') === 'OTHER'
+                ? ($extText !== '' ? $extText : 'Other')
+                : (string) ($r['destination_label'] ?? 'Other');
+
             $items[] = [
-                'bundle_id'               => (int) $r['bundle_id'],
-                'case_id'                 => (int) $r['case_id'],
-                'temporary_case_number'   => (string) $r['temporary_case_number'],
-                'permanent_case_number'   => $r['permanent_case_number'] !== null ? (string) $r['permanent_case_number'] : null,
-                'bundle_reference_number' => (string) $r['bundle_reference_number'],
-                'original_court_name'     => (string) ($r['original_court_name'] ?? '—'),
-                'responsible_court_name'  => (string) ($r['responsible_court_name'] ?? '—'),
-                'physical_court_name'     => (string) ($r['physical_court_name'] ?? 'District Common Filing'),
-                'current_section_name'    => (string) ($r['current_section_name'] ?? '—'),
-                'current_table_name'      => (string) ($r['current_table_name'] ?? 'No Work Table'),
-                'doc_count'               => (int) $r['doc_count'],
-                'movement_status'         => (string) $r['current_movement_status'],
-                'storage_status'          => (string) ($r['storage_status'] ?? 'NOT_STORED'),
-                'tracking_category'       => (string) $r['tracking_category'],
-                'source_label'            => (string) ($r['source_label'] ?? '—'),
-                'destination_label'       => (string) ($r['destination_label'] ?? '—'),
-                'last_updated_ist'        => self::formatIst($r['received_at'] ?? $r['dispatched_at'] ?? $r['last_verified_at'] ?? null),
+                'bundle_id'                => (int) $r['bundle_id'],
+                'case_id'                  => (int) $r['case_id'],
+                'temporary_case_number'    => (string) $r['temporary_case_number'],
+                'permanent_case_number'    => $r['permanent_case_number'] !== null ? (string) $r['permanent_case_number'] : null,
+                'bundle_reference_number'  => (string) $r['bundle_reference_number'],
+                'original_court_name'      => (string) ($r['original_court_name'] ?? '—'),
+                'responsible_court_name'   => (string) ($r['responsible_court_name'] ?? '—'),
+                'physical_court_name'      => (string) ($r['physical_court_name'] ?? 'District Common Filing'),
+                'current_section_name'     => (string) ($r['current_section_name'] ?? '—'),
+                'current_table_name'       => (string) ($r['current_table_name'] ?? 'Section Custody'),
+                'doc_count'                => (int) $r['doc_count'],
+                'movement_status'          => (string) $r['current_movement_status'],
+                'storage_status'           => (string) ($r['storage_status'] ?? 'NOT_STORED'),
+                'tracking_category'        => (string) $r['tracking_category'],
+                'source_label'             => (string) ($r['source_label'] ?? '—'),
+                'source_court_name'        => (string) ($r['source_court_name'] ?? ($r['physical_court_name'] ?? '—')),
+                'source_section_name'      => (string) ($r['source_section_name'] ?? ($r['current_section_name'] ?? '—')),
+                'destination_label'        => (string) ($r['destination_label'] ?? '—'),
+                'destination_court_name'   => (string) ($r['destination_court_name'] ?? ''),
+                'destination_section_name' => (string) ($r['destination_section_name'] ?? ''),
+                'external_destination'     => $extLabel,
+                'dispatched_by'            => (string) ($r['dispatched_by'] ?? '—'),
+                'dispatched_at_ist'        => self::formatIst($r['dispatched_at'] ?? null),
+                'received_at_ist'          => self::formatIst($r['received_at'] ?? null),
+                'storage_room'             => (string) ($r['storage_room'] ?? '—'),
+                'storage_rack'             => (string) ($r['storage_rack'] ?? '—'),
+                'storage_shelf'            => (string) ($r['storage_shelf'] ?? '—'),
+                'storage_position'         => $pos !== '' ? $pos : 'Shared Shelf',
+                'storage_location_label'   => $storageLabel,
+                'stored_at_ist'            => self::formatDate($r['stored_at'] ?? null),
+                'last_updated_ist'         => self::formatIst($r['received_at'] ?? $r['dispatched_at'] ?? $r['last_verified_at'] ?? null),
             ];
         }
 
@@ -1003,8 +1074,15 @@ final class DistrictMonitoringService
         $mStmt = $pdo->prepare(
             "SELECT
                 m.movement_id, m.movement_status_code, m.destination_type, m.other_destination_text,
-                m.dispatched_at,
+                m.dispatch_remarks, m.dispatched_at,
+                m.source_court_id, m.destination_court_id,
                 COALESCE(ds.full_name, du.username, '—') AS dispatched_by,
+                COALESCE(sc.court_name, 'District Common Filing') AS source_court_name,
+                COALESCE(ss.section_name, 'Common Filing') AS source_section_name,
+                COALESCE(stbl.table_name, '') AS source_table_name,
+                COALESCE(dc.court_name, '') AS destination_court_name,
+                COALESCE(dsec.section_name, '') AS destination_section_name,
+                COALESCE(dtbl.table_name, '') AS destination_table_name,
                 COALESCE(sc.court_name || ' — ', '') || COALESCE(ss.section_name, 'Common Filing') AS source_label,
                 CASE
                     WHEN m.destination_type = 'OTHER' THEN 'Other' || COALESCE(': ' || NULLIF(TRIM(m.other_destination_text), ''), '')
@@ -1017,8 +1095,10 @@ final class DistrictMonitoringService
              LEFT JOIN users du ON du.user_id = m.dispatched_by_user_id
              LEFT JOIN courts sc ON sc.court_id = m.source_court_id
              LEFT JOIN sections ss ON ss.section_id = m.source_section_id
+             LEFT JOIN section_tables stbl ON stbl.table_id = m.source_table_id
              LEFT JOIN courts dc ON dc.court_id = m.destination_court_id
              LEFT JOIN sections dsec ON dsec.section_id = m.destination_section_id
+             LEFT JOIN section_tables dtbl ON dtbl.table_id = m.destination_table_id
              LEFT JOIN movement_receipts mr ON mr.movement_id = m.movement_id
              LEFT JOIN staff rs ON rs.staff_id = mr.receiving_staff_id
              LEFT JOIN users ru ON ru.user_id = mr.acknowledged_by_user_id
@@ -1035,15 +1115,26 @@ final class DistrictMonitoringService
                     'received_by'     => (string) $m['received_by'],
                 ];
             }
+            $isInterCourt = $m['source_court_id'] !== null && $m['destination_court_id'] !== null
+                && (int) $m['source_court_id'] !== (int) $m['destination_court_id'];
             $movements[] = [
-                'movement_id'       => (int) $m['movement_id'],
-                'source_label'      => (string) $m['source_label'],
-                'destination_label' => (string) $m['destination_label'],
-                'dispatched_by'     => (string) $m['dispatched_by'],
-                'dispatched_at_ist' => self::formatIst((string) $m['dispatched_at']),
-                'received_by'       => !empty($m['received_at']) ? (string) $m['received_by'] : '—',
-                'received_at_ist'   => !empty($m['received_at']) ? self::formatIst((string) $m['received_at']) : 'Pending',
-                'status'            => (string) $m['movement_status_code'],
+                'movement_id'              => (int) $m['movement_id'],
+                'source_label'             => (string) $m['source_label'],
+                'destination_label'        => (string) $m['destination_label'],
+                'source_court_name'        => (string) $m['source_court_name'],
+                'source_section_name'      => (string) $m['source_section_name'],
+                'source_table_name'        => (string) $m['source_table_name'],
+                'destination_court_name'   => (string) $m['destination_court_name'],
+                'destination_section_name' => (string) $m['destination_section_name'],
+                'destination_table_name'   => (string) $m['destination_table_name'],
+                'destination_type'         => (string) ($m['destination_type'] ?? ''),
+                'is_inter_court_transfer'  => $isInterCourt,
+                'remarks'                  => trim((string) ($m['dispatch_remarks'] ?? '')),
+                'dispatched_by'            => (string) $m['dispatched_by'],
+                'dispatched_at_ist'        => self::formatIst((string) $m['dispatched_at']),
+                'received_by'              => !empty($m['received_at']) ? (string) $m['received_by'] : '—',
+                'received_at_ist'          => !empty($m['received_at']) ? self::formatIst((string) $m['received_at']) : 'Pending',
+                'status'                   => (string) $m['movement_status_code'],
             ];
         }
 
@@ -1055,7 +1146,7 @@ final class DistrictMonitoringService
                 'permanent_case_number'   => $bundle['permanent_case_number'] !== null ? (string) $bundle['permanent_case_number'] : null,
                 'bundle_reference_number' => (string) $bundle['bundle_reference_number'],
                 'case_type'               => (string) ($bundle['case_type'] ?? '—'),
-                'registration_date'       => (string) ($bundle['bundle_registration_date'] ?? $bundle['filing_date'] ?? '—'),
+                'registration_date'       => self::formatDate((string) ($bundle['bundle_registration_date'] ?? $bundle['filing_date'] ?? '')),
                 'original_court_name'     => (string) ($bundle['original_court_name'] ?? '—'),
                 'responsible_court_name'  => (string) ($bundle['responsible_court_name'] ?? '—'),
             ],
@@ -1069,11 +1160,14 @@ final class DistrictMonitoringService
                 'received_by'          => $lastReceipt['received_by'] ?? '—',
                 'latest_source'        => $movements[0]['source_label'] ?? '—',
                 'latest_destination'   => $movements[0]['destination_label'] ?? '—',
+                'latest_dispatched_by' => $movements[0]['dispatched_by'] ?? '—',
+                'latest_dispatched_at' => $movements[0]['dispatched_at_ist'] ?? '—',
                 'storage'              => $storage ? [
-                    'room'     => (string) $storage['room_name'],
-                    'rack'     => (string) $storage['rack_label'],
-                    'shelf'    => (string) $storage['shelf_label'],
-                    'position' => (string) ($storage['position_label'] ?: $storage['position_code'] ?: 'Shared Shelf'),
+                    'room'          => (string) $storage['room_name'],
+                    'rack'          => (string) $storage['rack_label'],
+                    'shelf'         => (string) $storage['shelf_label'],
+                    'position'      => (string) ($storage['position_label'] ?: $storage['position_code'] ?: 'Shared Shelf'),
+                    'stored_at_ist' => self::formatDate(isset($storage['stored_at']) ? (string) $storage['stored_at'] : null),
                 ] : null,
             ],
             'document_summary' => $summary,
