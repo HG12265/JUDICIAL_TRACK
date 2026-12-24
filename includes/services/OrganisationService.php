@@ -633,6 +633,316 @@ final class OrganisationService
     }
 
     /**
+     * Court-specific section overview statistics (excludes district-level Common Filing).
+     * When $courtId is supplied, scopes all 4 cards to that court.
+     *
+     * @return array<string, int>
+     */
+    public static function getSectionStats(PDO $pdo, ?int $courtId = null): array
+    {
+        $where = ["s.scope_level = 'COURT'"];
+        $params = [];
+        if ($courtId !== null && $courtId > 0) {
+            $where[] = 's.court_id = :cid';
+            $params[':cid'] = $courtId;
+        }
+        $whereSql = 'WHERE ' . implode(' AND ', $where);
+
+        $stmt = $pdo->prepare(
+            "SELECT
+                COUNT(*)::INT AS total_sections,
+                COUNT(*) FILTER (WHERE s.is_active = TRUE)::INT AS active_sections,
+                COUNT(*) FILTER (WHERE s.is_active = FALSE)::INT AS inactive_sections,
+                COALESCE((
+                    SELECT COUNT(*)
+                    FROM section_tables t
+                    JOIN sections sx ON sx.section_id = t.section_id
+                    WHERE sx.scope_level = 'COURT'" . ($courtId !== null && $courtId > 0 ? ' AND sx.court_id = :cid2' : '') . "
+                ), 0)::INT AS work_tables
+             FROM sections s
+             $whereSql"
+        );
+        if ($courtId !== null && $courtId > 0) {
+            $params[':cid2'] = $courtId;
+        }
+        $stmt->execute($params);
+        $row = $stmt->fetch() ?: [];
+
+        return [
+            'total_sections'    => (int) ($row['total_sections'] ?? 0),
+            'active_sections'   => (int) ($row['active_sections'] ?? 0),
+            'inactive_sections' => (int) ($row['inactive_sections'] ?? 0),
+            'work_tables'       => (int) ($row['work_tables'] ?? 0),
+        ];
+    }
+
+    /**
+     * Filtered, allowlisted-sorted, paginated Section Directory (excludes Common Filing).
+     * Uses identical custody predicates as DistrictMonitoringService with zero row multiplication.
+     *
+     * @return array<string, mixed>
+     */
+    public static function listSectionsDirectory(
+        PDO $pdo,
+        ?int $courtId = null,
+        ?int $sectionTypeId = null,
+        string $search = '',
+        string $status = '',
+        string $sort = 'name_asc',
+        int $page = 1,
+        int $pageSize = 10
+    ): array {
+        $where = ["s.scope_level = 'COURT'"];
+        $params = [];
+
+        if ($courtId !== null && $courtId > 0) {
+            $where[] = 's.court_id = :cid';
+            $params[':cid'] = $courtId;
+        }
+        if ($sectionTypeId !== null && $sectionTypeId > 0) {
+            $where[] = 's.section_type_id = :tid';
+            $params[':tid'] = $sectionTypeId;
+        }
+        $search = trim($search);
+        if ($search !== '') {
+            $where[] = '(s.section_code ILIKE :search OR s.section_name ILIKE :search OR st.type_name ILIKE :search OR COALESCE(c.court_name, \'\') ILIKE :search)';
+            $params[':search'] = '%' . $search . '%';
+        }
+        if ($status === 'active') {
+            $where[] = 's.is_active = TRUE';
+        } elseif ($status === 'inactive') {
+            $where[] = 's.is_active = FALSE';
+        }
+
+        $whereSql = 'WHERE ' . implode(' AND ', $where);
+
+        $sortMap = [
+            'name_asc'  => 'LOWER(s.section_name) ASC, s.section_id ASC',
+            'name_desc' => 'LOWER(s.section_name) DESC, s.section_id DESC',
+            'court_asc' => 'LOWER(COALESCE(c.court_name, \'\')) ASC, LOWER(s.section_name) ASC',
+            'order_asc' => 'COALESCE(c.display_order, 0) ASC, LOWER(s.section_name) ASC',
+        ];
+        if (!isset($sortMap[$sort])) {
+            $sort = 'name_asc';
+        }
+        $orderSql = $sortMap[$sort];
+
+        $allowedPageSizes = [10, 25, 50, 100];
+        if (!in_array($pageSize, $allowedPageSizes, true)) {
+            $pageSize = 10;
+        }
+        $page = max(1, $page);
+
+        $cntStmt = $pdo->prepare(
+            "SELECT COUNT(*)::INT
+             FROM sections s
+             JOIN section_types st ON st.section_type_id = s.section_type_id
+             LEFT JOIN courts c ON c.court_id = s.court_id
+             $whereSql"
+        );
+        $cntStmt->execute($params);
+        $total = (int) $cntStmt->fetchColumn();
+
+        $totalPages = max(1, (int) ceil($total / $pageSize));
+        if ($page > $totalPages) {
+            $page = $totalPages;
+        }
+        $offset = ($page - 1) * $pageSize;
+
+        $sql = "SELECT
+                    s.section_id, s.section_type_id, s.court_id, s.section_code, s.section_name,
+                    s.scope_level, s.is_active, s.created_at, s.updated_at,
+                    st.type_code, st.type_name,
+                    c.court_code, c.court_name,
+                    COALESCE((SELECT COUNT(*) FROM section_tables t WHERE t.section_id = s.section_id), 0)::INT AS table_count,
+                    COALESCE((SELECT COUNT(*) FROM section_tables t WHERE t.section_id = s.section_id AND t.is_active = TRUE), 0)::INT AS active_tables,
+                    COALESCE((SELECT COUNT(DISTINCT ua.user_id) FROM user_assignments ua WHERE ua.section_id = s.section_id AND ua.is_active = TRUE), 0)::INT AS assigned_staff,
+                    COALESCE((SELECT COUNT(*) FROM user_assignments ua WHERE ua.section_id = s.section_id AND ua.is_active = TRUE), 0)::INT AS active_assignments,
+                    COALESCE((
+                        SELECT COUNT(DISTINCT cb.bundle_id)
+                        FROM case_bundles cb
+                        WHERE cb.current_section_id = s.section_id
+                          AND cb.current_movement_status NOT IN ('IN_TRANSIT', 'DISPATCHED_EXTERNAL')
+                    ), 0)::INT AS bundle_count,
+                    COALESCE((
+                        SELECT COUNT(DISTINCT d.document_id)
+                        FROM documents d
+                        WHERE d.current_section_id = s.section_id
+                          AND d.physical_presence_status IN ('DETACHED_AT_SECTION', 'RETURNED_PENDING_REINSERTION')
+                          AND d.current_movement_status <> 'IN_TRANSIT'
+                    ), 0)::INT AS separate_documents
+                FROM sections s
+                JOIN section_types st ON st.section_type_id = s.section_type_id
+                LEFT JOIN courts c ON c.court_id = s.court_id
+                $whereSql
+                ORDER BY $orderSql
+                LIMIT :lim OFFSET :off";
+
+        $stmt = $pdo->prepare($sql);
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->bindValue(':lim', $pageSize, PDO::PARAM_INT);
+        $stmt->bindValue(':off', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return [
+            'items'       => $stmt->fetchAll(),
+            'total'       => $total,
+            'page'        => $page,
+            'page_size'   => $pageSize,
+            'total_pages' => $totalPages,
+            'sort'        => $sort,
+        ];
+    }
+
+    /**
+     * Automatically suggest a standard Section Name and unique Section Code
+     * based on the selected Court and Section Type.
+     *
+     * @return array{section_name: string, section_code: string}
+     */
+    public static function suggestSectionIdentity(PDO $pdo, int $courtId, int $sectionTypeId): array
+    {
+        $court = self::getCourt($pdo, $courtId);
+        if ($court === null) {
+            throw new InvalidArgumentException('Selected court does not exist.');
+        }
+
+        $tStmt = $pdo->prepare(
+            "SELECT section_type_id, type_code, type_name, scope_level
+             FROM section_types
+             WHERE section_type_id = :tid AND is_active = TRUE
+             LIMIT 1"
+        );
+        $tStmt->execute([':tid' => $sectionTypeId]);
+        $type = $tStmt->fetch();
+        if ($type === false || $type['scope_level'] !== 'COURT') {
+            throw new InvalidArgumentException('Selected section type is not eligible for court-specific sections.');
+        }
+
+        $abbrMap = [
+            'SEALING'        => 'SEAL',
+            'SCRUTINY'       => 'SCR',
+            'BENCH_CLERK'    => 'BC',
+            'COURT_HALL'     => 'CH',
+            'COPY'           => 'CPY',
+            'COPY_SECTION'   => 'CPY',
+            'STENO'          => 'STN',
+            'MISCELLANEOUS'  => 'MISC',
+            'RECORD_SECTION' => 'REC',
+            'RECORD'         => 'REC',
+            'STORE_ROOM'     => 'STR',
+            'STORE'          => 'STR',
+        ];
+        $typeCode = strtoupper((string) $type['type_code']);
+        $abbr = $abbrMap[$typeCode] ?? substr((string) preg_replace('/[^A-Z0-9]/', '', $typeCode), 0, 4);
+        if ($abbr === '') {
+            $abbr = 'SEC';
+        }
+
+        $courtCode = strtoupper((string) preg_replace('/[^A-Z0-9_-]/', '', (string) $court['court_code']));
+        // Keep room for "-ABBR-01" within VARCHAR(50)
+        $maxBase = 50 - (strlen($abbr) + 5);
+        $base = substr($courtCode, 0, max(1, $maxBase));
+        $prefix = $base . '-' . $abbr . '-';
+
+        $stmt = $pdo->prepare('SELECT section_code FROM sections WHERE section_code LIKE :pfx');
+        $stmt->execute([':pfx' => $prefix . '%']);
+        $used = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $existing) {
+            if (preg_match('/^' . preg_quote($prefix, '/') . '(\d{2,})$/', (string) $existing, $m)) {
+                $used[(int) $m[1]] = true;
+            }
+        }
+        $seq = 1;
+        while (isset($used[$seq])) {
+            $seq++;
+        }
+        $code = $prefix . str_pad((string) $seq, 2, '0', STR_PAD_LEFT);
+
+        return [
+            'section_name' => (string) $type['type_name'],
+            'section_code' => $code,
+        ];
+    }
+
+    /**
+     * Read-only Section Details payload: metadata, 4 counts, Work Tables (incl. direct custody),
+     * and safe Assigned Staff summary (no passwords/PINs/QR credentials).
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function getSectionDetailsData(PDO $pdo, int $sectionId): ?array
+    {
+        $sec = self::getSection($pdo, $sectionId);
+        if ($sec === null || $sec['scope_level'] !== 'COURT') {
+            return null;
+        }
+
+        $fmtDate = static function (?string $ts): string {
+            if ($ts === null || trim($ts) === '') {
+                return '—';
+            }
+            try {
+                return (new DateTimeImmutable($ts))->setTimezone(new DateTimeZone('Asia/Kolkata'))->format('d M Y, h:i A') . ' IST';
+            } catch (Throwable) {
+                return substr($ts, 0, 10);
+            }
+        };
+
+        $tablesData = DistrictMonitoringService::listTablesForSection($pdo, $sectionId, (int) $sec['court_id']);
+
+        $staffStmt = $pdo->prepare(
+            "SELECT
+                s.full_name, s.employee_code, r.role_name, ua.assignment_scope,
+                COALESCE(t.table_name, 'Section-Wide') AS table_name,
+                ua.is_active
+             FROM user_assignments ua
+             JOIN users u ON u.user_id = ua.user_id
+             JOIN staff s ON s.staff_id = u.staff_id
+             JOIN roles r ON r.role_id = ua.role_id
+             LEFT JOIN section_tables t ON t.table_id = ua.table_id
+             WHERE ua.section_id = :sid AND ua.is_active = TRUE
+             ORDER BY s.full_name ASC"
+        );
+        $staffStmt->execute([':sid' => $sectionId]);
+        $staffRows = $staffStmt->fetchAll();
+
+        $realTableCount = 0;
+        foreach ($tablesData['tables'] as $tr) {
+            if (empty($tr['is_direct_section'])) {
+                $realTableCount++;
+            }
+        }
+
+        return [
+            'section' => [
+                'section_id'      => (int) $sec['section_id'],
+                'section_type_id' => (int) $sec['section_type_id'],
+                'section_code'    => (string) $sec['section_code'],
+                'section_name'    => (string) $sec['section_name'],
+                'type_code'       => (string) $sec['type_code'],
+                'type_name'       => (string) $sec['type_name'],
+                'court_id'        => (int) $sec['court_id'],
+                'court_code'      => (string) ($sec['court_code'] ?? ''),
+                'court_name'      => (string) ($sec['court_name'] ?? ''),
+                'is_active'       => (bool) $sec['is_active'],
+                'created_at_ist'  => $fmtDate(isset($sec['created_at']) ? (string) $sec['created_at'] : null),
+                'updated_at_ist'  => $fmtDate(isset($sec['updated_at']) ? (string) $sec['updated_at'] : null),
+            ],
+            'stats' => [
+                'table_count'        => $realTableCount,
+                'assigned_staff'     => count($staffRows),
+                'bundle_count'       => (int) $tablesData['total_bundles'],
+                'separate_documents' => (int) $tablesData['total_docs'],
+            ],
+            'tables' => $tablesData['tables'],
+            'staff'  => $staffRows,
+        ];
+    }
+
+    /**
      * @return array<string, mixed>|null
      */
     public static function getSection(PDO $pdo, int $sectionId): ?array
@@ -654,24 +964,34 @@ final class OrganisationService
     {
         $courtId = Validator::validatePositiveInt($input['court_id'] ?? null, 'Court');
         $sectionTypeId = Validator::validatePositiveInt($input['section_type_id'] ?? null, 'Section Type');
-        $sectionCode = Validator::validateCode($input['section_code'] ?? '', 'Section Code', 50);
-        $sectionName = Validator::requireNonEmpty($input['section_name'] ?? '', 'Section Name', 120);
+        $rawCode = trim((string) ($input['section_code'] ?? ''));
+        $rawName = trim((string) ($input['section_name'] ?? ''));
 
         $pdo->beginTransaction();
         try {
+            $pdo->exec('LOCK TABLE sections IN SHARE ROW EXCLUSIVE MODE');
+
             $court = self::getCourt($pdo, $courtId);
             if ($court === null) {
                 throw new RuntimeException('Selected court does not exist.');
             }
 
             $typeStmt = $pdo->prepare(
-                "SELECT section_type_id, type_code, scope_level FROM section_types WHERE section_type_id = :tid AND is_active = TRUE LIMIT 1"
+                "SELECT section_type_id, type_code, type_name, scope_level FROM section_types WHERE section_type_id = :tid AND is_active = TRUE LIMIT 1"
             );
             $typeStmt->execute([':tid' => $sectionTypeId]);
             $typeRow = $typeStmt->fetch();
             if ($typeRow === false || $typeRow['scope_level'] !== 'COURT') {
                 throw new RuntimeException('Invalid section type for a court-specific section. Common Filing Section cannot be duplicated under courts.');
             }
+
+            $suggested = ($rawCode === '' || $rawName === '') ? self::suggestSectionIdentity($pdo, $courtId, $sectionTypeId) : null;
+            $sectionCode = $rawCode !== ''
+                ? Validator::validateCode($rawCode, 'Section Code', 50)
+                : (string) $suggested['section_code'];
+            $sectionName = $rawName !== ''
+                ? Validator::requireNonEmpty($rawName, 'Section Name', 120)
+                : (string) $suggested['section_name'];
 
             $dup = $pdo->prepare(
                 'SELECT 1 FROM sections
@@ -727,7 +1047,6 @@ final class OrganisationService
 
     public static function updateSection(PDO $pdo, int $sectionId, array $input, int $actorUserId, ?string $ip): void
     {
-        $sectionTypeId = Validator::validatePositiveInt($input['section_type_id'] ?? null, 'Section Type');
         $sectionCode = Validator::validateCode($input['section_code'] ?? '', 'Section Code', 50);
         $sectionName = Validator::requireNonEmpty($input['section_name'] ?? '', 'Section Name', 120);
 
@@ -737,6 +1056,11 @@ final class OrganisationService
             if ($before === null || $before['scope_level'] !== 'COURT') {
                 throw new RuntimeException('Selected court section was not found.');
             }
+
+            // Preserve existing section_type_id when omitted (immutable in UI Phase 05 Edit drawer)
+            $sectionTypeId = isset($input['section_type_id']) && $input['section_type_id'] !== ''
+                ? Validator::validatePositiveInt($input['section_type_id'], 'Section Type')
+                : (int) $before['section_type_id'];
 
             $typeStmt = $pdo->prepare(
                 "SELECT section_type_id, scope_level FROM section_types WHERE section_type_id = :tid AND is_active = TRUE LIMIT 1"
