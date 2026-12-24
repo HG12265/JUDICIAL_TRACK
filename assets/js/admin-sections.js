@@ -258,15 +258,24 @@
         actuallyCloseFormDrawer();
     }
 
-    // Details Drawer Stack
+    // Context-aware Back Navigation Stack
     function syncDetailHeader() {
         if (detailBack) {
             if (detailStack.length > 0) {
                 var prev = detailStack[detailStack.length - 1];
                 detailBack.hidden = false;
-                detailBackLabel.textContent = prev.type === 'section' ? 'Back to Section Details' : (prev.type === 'bundles' ? 'Back to Bundle List' : 'Back');
+                if (prev.type === 'section') {
+                    detailBackLabel.textContent = 'Back to Section Details';
+                } else if (prev.type === 'bundles') {
+                    detailBackLabel.textContent = 'Back to Bundle List';
+                } else if (prev.type === 'documents') {
+                    detailBackLabel.textContent = 'Back to Document List';
+                } else {
+                    detailBackLabel.textContent = 'Back to Sections';
+                }
             } else {
-                detailBack.hidden = true;
+                detailBack.hidden = false;
+                detailBackLabel.textContent = 'Back to Sections';
             }
         }
         if (detailEditBtn) {
@@ -348,7 +357,7 @@
 
         if (activeDetailView.type === 'section') {
             detailTitle.textContent = 'Section Details';
-            detailSub.textContent = 'Read-only section overview and custody summary';
+            detailSub.textContent = 'View section configuration and current custody.';
             fetchJson({ action: 'details', section_id: activeDetailView.sectionId }).then(function (json) {
                 var data = json.data;
                 currentDetailSection = {
@@ -358,8 +367,8 @@
                     courtLabel: data.section.court_name + ' (' + data.section.court_code + ')',
                     typeLabel: data.section.type_name
                 };
-                detailTitle.textContent = data.section.section_name;
-                detailSub.textContent = data.section.court_name + ' · ' + data.section.type_name;
+                detailTitle.textContent = 'Section Details';
+                detailSub.textContent = 'View section configuration and current custody.';
                 detailEditBtn.disabled = false;
                 renderSectionDetails(data);
                 finishScroll();
@@ -434,7 +443,7 @@
         var tabs = el('div', { className: 'sec-tabs', role: 'tablist', 'aria-label': 'Section details tabs' });
         [
             ['overview', 'Overview'],
-            ['tables', 'Work Tables (' + data.tables.length + ')'],
+            ['tables', 'Work Tables (' + data.stats.table_count + ')'],
             ['staff', 'Assigned Staff (' + data.staff.length + ')']
         ].forEach(function (t) {
             var btn = el('button', {
@@ -477,10 +486,20 @@
             box.appendChild(acts);
             detailBody.appendChild(box);
         } else if (detailTab === 'tables') {
+            var realTables = [];
+            var directCustody = null;
+            (data.tables || []).forEach(function (t) {
+                if (t.is_direct_section) {
+                    directCustody = t;
+                } else {
+                    realTables.push(t);
+                }
+            });
+
             var tBox = el('div', { className: 'sec-det-box' });
-            tBox.appendChild(el('h4', { className: 'sec-det-box-title' }, 'Work Tables & Direct Custody'));
-            if (!data.tables || data.tables.length === 0) {
-                tBox.appendChild(el('div', { className: 'sec-empty' }, 'No physical work tables configured for this section yet.'));
+            tBox.appendChild(el('h4', { className: 'sec-det-box-title' }, 'Physical Work Tables (' + data.stats.table_count + ')'));
+            if (realTables.length === 0) {
+                tBox.appendChild(el('div', { className: 'sec-empty' }, 'No physical work tables configured for this section.'));
             } else {
                 var wrap = el('div', { className: 'sec-table-wrap' });
                 var tbl = el('table', { className: 'sec-table' });
@@ -490,27 +509,27 @@
                 thead.appendChild(hr);
                 tbl.appendChild(thead);
                 var tb = el('tbody');
-                data.tables.forEach(function (t) {
+                realTables.forEach(function (t) {
                     var tr = el('tr');
                     tr.appendChild(el('td', null, t.table_name));
                     tr.appendChild(el('td', { className: 'sec-mono' }, t.table_code || '—'));
                     tr.appendChild(el('td', null, t.assigned_staff_count));
                     var tdB = el('td');
                     if (parseInt(t.bundle_count, 10) > 0) {
-                        tdB.appendChild(el('button', { type: 'button', className: 'sec-count-btn', 'data-sec-bundles': String(data.section.section_id), 'data-court-id': String(data.section.court_id), 'data-court-name': data.section.court_name, 'data-section-name': data.section.section_name + ' · ' + t.table_name, 'data-table-id': t.is_direct_section ? 'DIRECT' : String(t.table_id) }, t.bundle_count));
+                        tdB.appendChild(el('button', { type: 'button', className: 'sec-count-btn', 'data-sec-bundles': String(data.section.section_id), 'data-court-id': String(data.section.court_id), 'data-court-name': data.section.court_name, 'data-section-name': data.section.section_name + ' · ' + t.table_name, 'data-table-id': String(t.table_id) }, t.bundle_count));
                     } else {
                         tdB.appendChild(el('span', { className: 'sec-count-zero' }, '0'));
                     }
                     tr.appendChild(tdB);
                     var tdD = el('td');
                     if (parseInt(t.separate_documents, 10) > 0) {
-                        tdD.appendChild(el('button', { type: 'button', className: 'sec-count-btn', 'data-sec-docs': String(data.section.section_id), 'data-court-id': String(data.section.court_id), 'data-court-name': data.section.court_name, 'data-section-name': data.section.section_name + ' · ' + t.table_name, 'data-table-id': t.is_direct_section ? 'DIRECT' : String(t.table_id) }, t.separate_documents));
+                        tdD.appendChild(el('button', { type: 'button', className: 'sec-count-btn', 'data-sec-docs': String(data.section.section_id), 'data-court-id': String(data.section.court_id), 'data-court-name': data.section.court_name, 'data-section-name': data.section.section_name + ' · ' + t.table_name, 'data-table-id': String(t.table_id) }, t.separate_documents));
                     } else {
                         tdD.appendChild(el('span', { className: 'sec-count-zero' }, '0'));
                     }
                     tr.appendChild(tdD);
                     var tdS = el('td');
-                    tdS.appendChild(el('span', { className: 'sec-badge ' + (t.is_active ? 'is-active' : 'is-inactive') }, t.is_direct_section ? 'Logical' : (t.is_active ? 'Active' : 'Inactive')));
+                    tdS.appendChild(el('span', { className: 'sec-badge ' + (t.is_active ? 'is-active' : 'is-inactive') }, t.is_active ? 'Active' : 'Inactive'));
                     tr.appendChild(tdS);
                     tb.appendChild(tr);
                 });
@@ -518,6 +537,42 @@
                 wrap.appendChild(tbl);
                 tBox.appendChild(wrap);
             }
+
+            if (directCustody && (parseInt(directCustody.bundle_count, 10) > 0 || parseInt(directCustody.separate_documents, 10) > 0)) {
+                var dBox = el('div', { className: 'sec-direct-box' });
+                var dInfo = el('div', { className: 'sec-direct-info' });
+                dInfo.appendChild(el('strong', null, 'Direct Section Custody'));
+                dInfo.appendChild(el('span', null, 'Held directly in this section without a physical work table'));
+                dBox.appendChild(dInfo);
+                var dCounts = el('div', { className: 'sec-direct-counts' });
+                if (parseInt(directCustody.bundle_count, 10) > 0) {
+                    var bCnt = parseInt(directCustody.bundle_count, 10);
+                    dCounts.appendChild(el('button', {
+                        type: 'button',
+                        className: 'sec-btn sec-btn-sm sec-btn-primary',
+                        'data-sec-bundles': String(data.section.section_id),
+                        'data-court-id': String(data.section.court_id),
+                        'data-court-name': data.section.court_name,
+                        'data-section-name': data.section.section_name + ' · Direct Section Custody',
+                        'data-table-id': 'DIRECT'
+                    }, bCnt + (bCnt === 1 ? ' Bundle' : ' Bundles')));
+                }
+                if (parseInt(directCustody.separate_documents, 10) > 0) {
+                    var dCnt = parseInt(directCustody.separate_documents, 10);
+                    dCounts.appendChild(el('button', {
+                        type: 'button',
+                        className: 'sec-btn sec-btn-sm',
+                        'data-sec-docs': String(data.section.section_id),
+                        'data-court-id': String(data.section.court_id),
+                        'data-court-name': data.section.court_name,
+                        'data-section-name': data.section.section_name + ' · Direct Section Custody',
+                        'data-table-id': 'DIRECT'
+                    }, dCnt + (dCnt === 1 ? ' Document' : ' Documents')));
+                }
+                dBox.appendChild(dCounts);
+                tBox.appendChild(dBox);
+            }
+
             detailBody.appendChild(tBox);
         } else {
             var sBox = el('div', { className: 'sec-det-box' });

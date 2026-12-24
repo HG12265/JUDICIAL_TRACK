@@ -157,11 +157,35 @@ $filterUrl = static function (array $overrides) use ($filterCourtId, $filterType
     return '/admin/sections/index.php' . (count($clean) > 0 ? '?' . http_build_query($clean) : '');
 };
 
+$sectionIcon = static function (string $typeCode): array {
+    return match (strtoupper($typeCode)) {
+        'SEALING'        => ['cls' => 'sec-ico-sealing',  'svg' => '<path d="M9 12V7.5A3 3 0 0 1 15 7.5V12M5 17.5H19M6.5 14.5H17.5L18.5 17.5H5.5L6.5 14.5ZM8 20H16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'],
+        'SCRUTINY'       => ['cls' => 'sec-ico-scrutiny', 'svg' => '<rect x="5" y="4.5" width="14" height="16" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M9 4.5H15V6.5H9Z" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 13L11 15.5L15.5 10.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'],
+        'BENCH_CLERK'    => ['cls' => 'sec-ico-bench',    'svg' => '<path d="M3.5 7.5A2 2 0 0 1 5.5 5.5H9.5L11.5 8H18.5A2 2 0 0 1 20.5 10V11M4 18.5L5.8 11H21L19 18.5H4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'],
+        'COURT_HALL'     => ['cls' => 'sec-ico-hall',     'svg' => '<path d="M3 10L12 4L21 10H3ZM5 10V18M9.5 10V18M14.5 10V18M19 10V18M3 19.5H21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'],
+        'COPY'           => ['cls' => 'sec-ico-copy',     'svg' => '<rect x="8" y="8" width="11.5" height="12.5" rx="1.5" stroke="currentColor" stroke-width="1.8"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4H6A1.5 1.5 0 0 0 4.5 5.5V15A1.5 1.5 0 0 0 6 16.5H8" stroke="currentColor" stroke-width="1.8"/>'],
+        'STENO'          => ['cls' => 'sec-ico-steno',    'svg' => '<path d="M7 3.5H14L18.5 8V20.5H7Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3.5V8H18.5M9.5 12H15.5M9.5 15.5H14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'],
+        'MISCELLANEOUS'  => ['cls' => 'sec-ico-misc',     'svg' => '<path d="M12 4L20 8L12 12L4 8L12 4ZM4 12L12 16L20 12M4 16L12 20L20 16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'],
+        'RECORD_SECTION' => ['cls' => 'sec-ico-record',   'svg' => '<rect x="3.5" y="4.5" width="17" height="4.5" rx="1" stroke="currentColor" stroke-width="1.8"/><path d="M5 9V18A1.5 1.5 0 0 0 6.5 19.5H17.5A1.5 1.5 0 0 0 19 18V9M9.5 13H14.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'],
+        'STORE_ROOM'     => ['cls' => 'sec-ico-store',    'svg' => '<path d="M3 10L12 5L21 10V19.5H3V10ZM8 19.5V14H16V19.5M8 16.8H16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'],
+        default          => ['cls' => 'ico-navy',         'svg' => '<path d="M4.5 20V5.5A1.5 1.5 0 0 1 6 4H14A1.5 1.5 0 0 1 15.5 5.5V20M15.5 9.5H18A1.5 1.5 0 0 1 19.5 11V20M3 20H21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'],
+    };
+};
+
+$secMetaText = static function (string $name, string $code, string $typeName): string {
+    $normName = strtolower((string) preg_replace('/\s+/', ' ', trim($name)));
+    $normType = strtolower((string) preg_replace('/\s+/', ' ', trim($typeName)));
+    if ($normType === '' || $normName === $normType) {
+        return $code;
+    }
+    return $code . ' · ' . $typeName;
+};
+
 AdminLayout::begin('Section Management', 'sections', $authUser, [
     ['label' => 'Section Management', 'href' => null],
 ]);
 ?>
-<link rel="stylesheet" href="/assets/css/admin-sections.css?v=5.0">
+<link rel="stylesheet" href="/assets/css/admin-sections.css?v=5.1">
 
 <div class="sec-root"
      id="sec-page"
@@ -365,12 +389,13 @@ AdminLayout::begin('Section Management', 'sections', $authUser, [
                                 <tr>
                                     <td>
                                         <div class="sec-name-cell">
-                                            <span class="sec-row-ico" aria-hidden="true">
-                                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M4.5 20V5.5A1.5 1.5 0 0 1 6 4H14A1.5 1.5 0 0 1 15.5 5.5V20M15.5 9.5H18A1.5 1.5 0 0 1 19.5 11V20M3 20H21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                            <?php $ico = $sectionIcon((string) $s['type_code']); ?>
+                                            <span class="sec-row-ico <?= e($ico['cls']) ?>" aria-hidden="true">
+                                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none"><?= $ico['svg'] ?></svg>
                                             </span>
                                             <div>
                                                 <strong class="sec-name"><?= e($s['section_name']) ?></strong>
-                                                <div class="sec-code"><?= e($s['section_code']) ?> &middot; <?= e($s['type_name']) ?></div>
+                                                <div class="sec-code"><?= e($secMetaText((string) $s['section_name'], (string) $s['section_code'], (string) $s['type_name'])) ?></div>
                                             </div>
                                         </div>
                                     </td>
@@ -467,8 +492,8 @@ AdminLayout::begin('Section Management', 'sections', $authUser, [
                             <div class="sec-mcard-head">
                                 <div>
                                     <strong class="sec-name"><?= e($s['section_name']) ?></strong>
-                                    <div class="sec-code"><?= e($s['section_code']) ?></div>
-                                    <div class="sec-mcard-court"><?= e($s['court_name'] ?? '—') ?> &middot; <?= e($s['type_name']) ?></div>
+                                    <div class="sec-code"><?= e($secMetaText((string) $s['section_name'], (string) $s['section_code'], (string) $s['type_name'])) ?></div>
+                                    <div class="sec-mcard-court"><?= e($s['court_name'] ?? '—') ?></div>
                                 </div>
                                 <span class="sec-badge <?= $isAct ? 'is-active' : 'is-inactive' ?>">
                                     <span class="sec-dot" aria-hidden="true"></span>
@@ -608,7 +633,7 @@ AdminLayout::begin('Section Management', 'sections', $authUser, [
                                 </option>
                             <?php endforeach; ?>
                         </select>
-                        <span class="sec-help">Common Filing Section is managed separately at district level.</span>
+                        <span class="sec-help" id="sec-type-help" hidden></span>
                     </div>
                 </div>
 
@@ -704,6 +729,6 @@ AdminLayout::begin('Section Management', 'sections', $authUser, [
     </div>
 </div>
 
-<script src="/assets/js/admin-sections.js?v=5.0" defer></script>
+<script src="/assets/js/admin-sections.js?v=5.1" defer></script>
 <?php
 AdminLayout::end();

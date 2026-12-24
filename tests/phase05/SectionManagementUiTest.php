@@ -104,8 +104,11 @@ final class SectionManagementUiTestRunner
             $src = (string) file_get_contents($this->root . '/admin/sections/index.php');
             $this->assert(str_contains($src, 'AccessControl::requireSuperAdmin'), 'Super Admin guard present');
             $this->assert(str_contains($src, 'AccessControl::verifyCsrfOrAbort'), 'CSRF check present');
-            $this->assert(str_contains($src, 'admin-sections.css?v=5.0'), 'Scoped CSS linked');
-            $this->assert(str_contains($src, 'admin-sections.js?v=5.0'), 'Scoped JS linked');
+            $this->assert(str_contains($src, 'admin-sections.css?v=5.1'), 'Scoped CSS linked');
+            $this->assert(str_contains($src, 'admin-sections.js?v=5.1'), 'Scoped JS linked');
+            $this->assert(!str_contains($src, 'Common Filing Section is managed separately at district level.'), 'Redundant helper text removed from Add Section drawer');
+            $this->assert(str_contains($src, '$secMetaText'), 'Repetitive section name suppression helper present');
+            $this->assert(str_contains($src, '$sectionIcon'), 'Section-specific SVG icon mapping present');
             $this->assert(!str_contains($src, 'court_category'), 'No Court Category reference in Section Management UI');
 
             $port = random_int(19600, 19899);
@@ -145,6 +148,25 @@ final class SectionManagementUiTestRunner
                 }
                 proc_terminate($proc);
                 proc_close($proc);
+            }
+        });
+
+        $this->test('SEC-06: Phase 05.1 physical table count excludes direct custody & CSS hides readonly box on Add', function () use ($pdo) {
+            $js = (string) file_get_contents($this->root . '/assets/js/admin-sections.js');
+            $css = (string) file_get_contents($this->root . '/assets/css/admin-sections.css');
+            $this->assert(str_contains($js, "'Work Tables (' + data.stats.table_count + ')'"), 'Tab uses real physical table_count (excludes logical direct custody row)');
+            $this->assert(str_contains($js, 'Direct Section Custody'), 'Direct Section Custody rendered separately');
+            $this->assert(str_contains($js, 'Back to Sections'), 'Context-aware Back to Sections label present');
+            $this->assert(str_contains($js, 'Back to Document List'), 'Context-aware Back to Document List label present');
+            $this->assert(str_contains($css, '.sec-readonly-box[hidden]'), 'CSS enforces hidden attribute on readonly preview box in Add mode');
+
+            // Verify backend table_count excludes direct logical row across existing sections
+            $rows = $pdo->query("SELECT section_id FROM sections WHERE scope_level = 'COURT' LIMIT 5")->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($rows as $sid) {
+                $sid = (int) $sid;
+                $det = OrganisationService::getSectionDetailsData($pdo, $sid);
+                $dbReal = (int) $pdo->query("SELECT COUNT(*) FROM section_tables WHERE section_id = $sid")->fetchColumn();
+                $this->assert((int) $det['stats']['table_count'] === $dbReal, 'stats.table_count matches actual DB physical work tables for section ' . $sid);
             }
         });
 
