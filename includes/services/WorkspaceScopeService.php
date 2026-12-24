@@ -676,12 +676,8 @@ final class WorkspaceScopeService
         $params = [];
 
         if ($search !== '') {
-            $where[] = '(court_code ILIKE :search OR court_name ILIKE :search OR court_category ILIKE :search)';
+            $where[] = '(court_code ILIKE :search OR court_name ILIKE :search)';
             $params[':search'] = '%' . $search . '%';
-        }
-        if ($category !== '') {
-            $where[] = 'court_category = :cat';
-            $params[':cat'] = $category;
         }
 
         $whereSql = 'WHERE ' . implode(' AND ', $where);
@@ -691,7 +687,7 @@ final class WorkspaceScopeService
         $pg = self::paginate($total, $page, $perPage);
 
         $stmt = $pdo->prepare(
-            "SELECT court_id, court_code, court_name, court_category, display_order
+            "SELECT court_id, court_code, court_name, display_order
              FROM courts
              $whereSql
              ORDER BY display_order ASC, court_name ASC
@@ -708,14 +704,13 @@ final class WorkspaceScopeService
     }
 
     /**
+     * Legacy stub retained empty after Migration 029 removed courts.court_category.
+     *
      * @return array<int, string>
      */
     public static function listActiveCourtCategories(PDO $pdo): array
     {
-        return array_map(
-            'strval',
-            $pdo->query('SELECT DISTINCT court_category FROM courts WHERE is_active = TRUE ORDER BY court_category ASC')->fetchAll(PDO::FETCH_COLUMN)
-        );
+        return [];
     }
 
     // =========================================================================

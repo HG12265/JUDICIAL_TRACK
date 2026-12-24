@@ -37,7 +37,7 @@ WorkspaceLayout::begin('Court Admin Dashboard', 'dashboard', $authUser, Workspac
         <h1 class="page-title"><?= e($court['court_name'] ?? $active['court_name']) ?></h1>
         <p class="page-subtitle">
             Court Administration Workspace &middot; <span class="mono"><?= e($court['court_code'] ?? $active['court_code']) ?></span>
-            &middot; Category: <?= e($court['court_category'] ?? 'DISTRICT_COURT') ?>
+            &middot; Status: Active
         </p>
     </div>
     <?php if (AccessControl::hasPermission($authUser, 'ORG_MANAGE_COURTS')): ?>

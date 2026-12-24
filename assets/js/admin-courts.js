@@ -1,13 +1,13 @@
 /**
- * JUDICIAL TRACK — Super Admin Court Management Controller (UI Phase 04)
+ * JUDICIAL TRACK — Super Admin Court Management Controller (UI Phase 04.1)
  * Strictly Vanilla JS, CSP script-src 'self' compliant, XSS-safe DOM rendering.
  * Handles:
- * - Add / Edit Court drawer with unsaved-changes discard guard & duplicate-submit lock
- * - Read-only View Court Details drawer (loaded on demand via /admin/api/courts.php)
- * - Returning to Court Details when Edit is opened from Details
- * - Accessible More Actions menu
- * - Activation / Deactivation confirmation alertdialog with dependency info
- * - Auto-submit page size selector & Escape key handling
+ * - Simplified 2-field Add / Edit Court drawer (Official Court Name + Court Code)
+ * - Automatic unique Court Code suggestion on Add (preserves manual edits; never overwrites on Edit)
+ * - Unsaved-changes discard guard & duplicate-submit lock
+ * - Read-only View Court Details drawer with clickable section-wise bundle & document drill-down
+ * - Single controlled drawer Back stack: Court Details -> Section Bundles/Docs -> Bundle Details
+ * - Accessible More Actions menu & Activation / Deactivation alertdialog
  */
 (function () {
     'use strict';
@@ -18,7 +18,6 @@
     }
 
     var apiUrl = root.getAttribute('data-api-url') || '/admin/api/courts.php';
-    var nextOrder = root.getAttribute('data-next-order') || '1';
     var reopenMode = root.getAttribute('data-reopen-drawer') || '';
 
     var formBackdrop = document.getElementById('crt-form-backdrop');
@@ -33,11 +32,13 @@
 
     var inName = document.getElementById('court_name');
     var inCode = document.getElementById('court_code');
-    var inCat = document.getElementById('court_category');
-    var inOrder = document.getElementById('display_order');
+    var codeHelp = document.getElementById('crt-code-help');
 
     var detailBackdrop = document.getElementById('crt-detail-backdrop');
+    var detailBack = document.getElementById('crt-detail-back');
+    var detailBackLabel = document.getElementById('crt-detail-back-label');
     var detailTitle = document.getElementById('crt-detail-title');
+    var detailSub = document.getElementById('crt-detail-sub');
     var detailBody = document.getElementById('crt-detail-body');
     var detailClose = document.getElementById('crt-detail-close');
     var detailCloseBtn = document.getElementById('crt-detail-close-btn');
@@ -57,8 +58,14 @@
 
     var lastFocus = null;
     var initialFormSnapshot = '';
+    var codeManuallyEdited = false;
+    var suggestTimer = null;
+    var suggestSeq = 0;
+
     var currentDetailCourt = null;
     var returnToDetailAfterEdit = false;
+    var detailStack = []; // history of views inside detail drawer
+    var activeDetailView = null;
 
     function el(tag, attrs, text) {
         var node = document.createElement(tag);
@@ -81,6 +88,27 @@
         while (node.firstChild) {
             node.removeChild(node.firstChild);
         }
+    }
+
+    function fetchJson(params) {
+        var qs = [];
+        Object.keys(params).forEach(function (k) {
+            if (params[k] !== undefined && params[k] !== null && params[k] !== '') {
+                qs.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(params[k])));
+            }
+        });
+        return fetch(apiUrl + '?' + qs.join('&'), {
+            credentials: 'same-origin',
+            headers: { 'Accept': 'application/json' },
+            cache: 'no-store'
+        }).then(function (resp) {
+            return resp.json().then(function (json) {
+                if (!resp.ok || !json || !json.ok) {
+                    throw new Error((json && json.message) ? json.message : 'Unable to load data.');
+                }
+                return json;
+            });
+        });
     }
 
     function lockBody() {
@@ -109,9 +137,7 @@
     function snapshotForm() {
         return JSON.stringify([
             inName ? inName.value : '',
-            inCode ? inCode.value : '',
-            inCat ? inCat.value : '',
-            inOrder ? inOrder.value : ''
+            inCode ? inCode.value : ''
         ]);
     }
 
@@ -119,22 +145,54 @@
         return formBackdrop && !formBackdrop.hidden && snapshotForm() !== initialFormSnapshot;
     }
 
+    // Automatic Court Code Suggestion (Add Court only; preserves manual edits)
+    function triggerCodeSuggestion() {
+        if (!inName || !inCode || formAction.value !== 'create_court' || codeManuallyEdited) {
+            return;
+        }
+        var nm = inName.value.trim();
+        if (!nm) {
+            inCode.value = '';
+            return;
+        }
+        var seq = ++suggestSeq;
+        clearTimeout(suggestTimer);
+        suggestTimer = setTimeout(function () {
+            fetchJson({ action: 'suggest_code', name: nm }).then(function (json) {
+                if (seq === suggestSeq && formAction.value === 'create_court' && !codeManuallyEdited) {
+                    inCode.value = json.court_code || '';
+                }
+            }).catch(function () {});
+        }, 220);
+    }
+
+    if (inName) {
+        inName.addEventListener('input', triggerCodeSuggestion);
+    }
+    if (inCode) {
+        inCode.addEventListener('input', function () {
+            codeManuallyEdited = true;
+        });
+    }
+
     function openAddDrawer(preserveValues) {
         closeAllMenus();
         lastFocus = document.activeElement;
         returnToDetailAfterEdit = false;
+        codeManuallyEdited = Boolean(preserveValues && inCode.value.trim() !== '');
         formTitle.textContent = 'Add Court';
-        formSub.textContent = 'Configure an official court within Salem District Judiciary.';
+        formSub.textContent = 'Enter the official court name; the code is suggested automatically.';
         formAction.value = 'create_court';
         formCourtId.value = '';
         formSubmit.textContent = 'Create Court';
+        if (codeHelp) {
+            codeHelp.textContent = 'Automatically suggested. You can edit this code.';
+        }
         if (!preserveValues) {
             var errEl = document.getElementById('crt-form-error');
             if (errEl) { errEl.remove(); }
             inName.value = '';
             inCode.value = '';
-            inCat.value = 'DISTRICT_COURT';
-            inOrder.value = nextOrder;
         }
         initialFormSnapshot = snapshotForm();
         formBackdrop.hidden = false;
@@ -151,18 +209,20 @@
         if (detailBackdrop) {
             detailBackdrop.hidden = true;
         }
+        codeManuallyEdited = true; // never regenerate existing code when editing
         formTitle.textContent = 'Edit Court';
         formSub.textContent = (data.name || '') + (data.code ? ' (' + data.code + ')' : '');
         formAction.value = 'update_court';
         formCourtId.value = String(data.id || '');
         formSubmit.textContent = 'Save Changes';
+        if (codeHelp) {
+            codeHelp.textContent = 'Uppercase letters, digits, hyphens, or underscores. Must be unique.';
+        }
         if (!preserveValues) {
             var errEl = document.getElementById('crt-form-error');
             if (errEl) { errEl.remove(); }
             inName.value = data.name || '';
             inCode.value = data.code || '';
-            inCat.value = data.category || 'DISTRICT_COURT';
-            inOrder.value = data.order || '1';
         }
         initialFormSnapshot = snapshotForm();
         formBackdrop.hidden = false;
@@ -194,44 +254,135 @@
         actuallyCloseFormDrawer();
     }
 
+    // Detail Drawer Navigation Stack
+    function syncDetailHeader() {
+        if (detailBack) {
+            if (detailStack.length > 0) {
+                var prev = detailStack[detailStack.length - 1];
+                detailBack.hidden = false;
+                if (detailBackLabel) {
+                    detailBackLabel.textContent = prev.type === 'court'
+                        ? 'Back to Court Details'
+                        : (prev.type === 'section_bundles' ? 'Back to Bundle List' : 'Back');
+                }
+            } else {
+                detailBack.hidden = true;
+            }
+        }
+        if (detailEditBtn) {
+            detailEditBtn.hidden = !activeDetailView || activeDetailView.type !== 'court';
+        }
+    }
+
+    function pushDetailView(view) {
+        if (activeDetailView) {
+            activeDetailView.scrollTop = detailBody.scrollTop || 0;
+            detailStack.push(activeDetailView);
+        }
+        activeDetailView = view;
+        syncDetailHeader();
+        loadActiveDetailView(0);
+    }
+
+    function popDetailView() {
+        if (detailStack.length === 0) {
+            closeDetailDrawer();
+            return;
+        }
+        activeDetailView = detailStack.pop();
+        syncDetailHeader();
+        loadActiveDetailView(activeDetailView.scrollTop || 0);
+    }
+
     function openDetailDrawer(courtId) {
         closeAllMenus();
         lastFocus = document.activeElement;
         currentDetailCourt = null;
-        detailTitle.textContent = 'Court Details';
+        detailStack = [];
+        activeDetailView = { type: 'court', courtId: courtId, scrollTop: 0 };
         detailEditBtn.disabled = true;
-        clearEl(detailBody);
-        detailBody.appendChild(el('div', { className: 'crt-empty' }, 'Loading court details...'));
         detailBackdrop.hidden = false;
         lockBody();
+        syncDetailHeader();
         if (detailClose) { detailClose.focus(); }
+        loadActiveDetailView(0);
+    }
 
-        fetch(apiUrl + '?court_id=' + encodeURIComponent(String(courtId)), {
-            credentials: 'same-origin',
-            headers: { 'Accept': 'application/json' },
-            cache: 'no-store'
-        }).then(function (resp) {
-            return resp.json().then(function (json) {
-                if (!resp.ok || !json || !json.ok) {
-                    throw new Error((json && json.message) ? json.message : 'Unable to load court details.');
-                }
-                return json.data;
+    function loadActiveDetailView(restoreScroll) {
+        clearEl(detailBody);
+        detailBody.appendChild(el('div', { className: 'crt-empty' }, 'Loading...'));
+        var finishScroll = function () {
+            detailBody.scrollTop = restoreScroll > 0 ? restoreScroll : 0;
+        };
+
+        if (activeDetailView.type === 'court') {
+            detailTitle.textContent = 'Court Details';
+            detailSub.textContent = 'Read-only organisational and custody summary';
+            fetchJson({ action: 'details', court_id: activeDetailView.courtId }).then(function (json) {
+                var data = json.data;
+                currentDetailCourt = {
+                    id: data.court.court_id,
+                    code: data.court.court_code,
+                    name: data.court.court_name
+                };
+                detailTitle.textContent = data.court.court_name;
+                detailEditBtn.disabled = false;
+                renderCourtDetails(data);
+                finishScroll();
+            }).catch(function (err) {
+                clearEl(detailBody);
+                detailBody.appendChild(el('div', { className: 'crt-notice crt-notice-error' }, err.message));
             });
-        }).then(function (data) {
-            currentDetailCourt = {
-                id: data.court.court_id,
-                code: data.court.court_code,
-                name: data.court.court_name,
-                category: data.court.court_category,
-                order: data.court.display_order
-            };
-            detailTitle.textContent = data.court.court_name;
-            detailEditBtn.disabled = false;
-            renderCourtDetails(data);
-        }).catch(function (err) {
-            clearEl(detailBody);
-            detailBody.appendChild(el('div', { className: 'crt-notice crt-notice-error' }, err.message));
-        });
+        } else if (activeDetailView.type === 'section_bundles') {
+            detailTitle.textContent = activeDetailView.sectionName + ' — Bundles';
+            detailSub.textContent = activeDetailView.courtName;
+            fetchJson({
+                action: 'section_bundles',
+                court_id: activeDetailView.courtId,
+                section_id: activeDetailView.sectionId,
+                page: 1,
+                page_size: 50
+            }).then(function (json) {
+                renderSectionBundles(json.data);
+                finishScroll();
+            }).catch(function (err) {
+                clearEl(detailBody);
+                detailBody.appendChild(el('div', { className: 'crt-notice crt-notice-error' }, err.message));
+            });
+        } else if (activeDetailView.type === 'section_documents') {
+            detailTitle.textContent = activeDetailView.sectionName + ' — Separate Documents';
+            detailSub.textContent = activeDetailView.courtName;
+            fetchJson({
+                action: 'section_documents',
+                court_id: activeDetailView.courtId,
+                section_id: activeDetailView.sectionId,
+                page: 1,
+                page_size: 50
+            }).then(function (json) {
+                renderSectionDocuments(json.data);
+                finishScroll();
+            }).catch(function (err) {
+                clearEl(detailBody);
+                detailBody.appendChild(el('div', { className: 'crt-notice crt-notice-error' }, err.message));
+            });
+        } else if (activeDetailView.type === 'bundle_detail') {
+            detailTitle.textContent = 'Bundle Details';
+            detailSub.textContent = 'Read-only case & custody record';
+            fetchJson({ action: 'bundle_detail', bundle_id: activeDetailView.bundleId }).then(function (json) {
+                renderBundleDetail(json.data);
+                finishScroll();
+            }).catch(function (err) {
+                clearEl(detailBody);
+                detailBody.appendChild(el('div', { className: 'crt-notice crt-notice-error' }, err.message));
+            });
+        }
+    }
+
+    function permBadge(val) {
+        if (!val) {
+            return el('span', { className: 'crt-badge is-amber' }, 'Not Assigned');
+        }
+        return el('strong', null, val);
     }
 
     function renderCourtDetails(data) {
@@ -268,10 +419,10 @@
         infoBox.appendChild(el('h4', { className: 'crt-det-box-title' }, 'Court Information'));
         var dl = el('dl', { className: 'crt-meta-grid' });
         [
-            ['Court Category', data.court.court_category],
-            ['Display Order', data.court.display_order],
-            ['Created', data.court.created_at_ist],
-            ['Last Updated', data.court.updated_at_ist]
+            ['Court Status', data.court.is_active ? 'Active' : 'Inactive'],
+            ['Court Code', data.court.court_code],
+            ['Created Date', data.court.created_at_ist],
+            ['Last Updated Date', data.court.updated_at_ist]
         ].forEach(function (pair) {
             var w = el('div');
             w.appendChild(el('dt', null, pair[0]));
@@ -302,8 +453,37 @@
                 tr.appendChild(el('td', null, s.section_name));
                 tr.appendChild(el('td', null, s.table_count));
                 tr.appendChild(el('td', null, s.assigned_staff));
-                tr.appendChild(el('td', null, s.current_bundles));
-                tr.appendChild(el('td', null, s.separate_documents));
+
+                var tdB = el('td');
+                if (parseInt(s.current_bundles, 10) > 0) {
+                    tdB.appendChild(el('button', {
+                        type: 'button',
+                        className: 'crt-count-btn',
+                        'data-sec-bundles': String(s.section_id),
+                        'data-court-id': String(data.court.court_id),
+                        'data-court-name': data.court.court_name,
+                        'data-section-name': s.section_name
+                    }, s.current_bundles));
+                } else {
+                    tdB.appendChild(el('span', { className: 'crt-count-zero' }, '0'));
+                }
+                tr.appendChild(tdB);
+
+                var tdD = el('td');
+                if (parseInt(s.separate_documents, 10) > 0) {
+                    tdD.appendChild(el('button', {
+                        type: 'button',
+                        className: 'crt-count-btn',
+                        'data-sec-docs': String(s.section_id),
+                        'data-court-id': String(data.court.court_id),
+                        'data-court-name': data.court.court_name,
+                        'data-section-name': s.section_name
+                    }, s.separate_documents));
+                } else {
+                    tdD.appendChild(el('span', { className: 'crt-count-zero' }, '0'));
+                }
+                tr.appendChild(tdD);
+
                 var tdS = el('td');
                 tdS.appendChild(el('span', { className: 'crt-badge ' + (s.is_active ? 'is-active' : 'is-inactive') }, s.is_active ? 'Active' : 'Inactive'));
                 tr.appendChild(tdS);
@@ -316,10 +496,94 @@
         detailBody.appendChild(secBox);
     }
 
+    function renderSectionBundles(data) {
+        clearEl(detailBody);
+        if (!data.items || data.items.length === 0) {
+            detailBody.appendChild(el('div', { className: 'crt-empty' }, 'No bundles currently held in this section.'));
+            return;
+        }
+        var wrap = el('div', { className: 'crt-drawer-list-wrap' });
+        data.items.forEach(function (b) {
+            var card = el('div', { className: 'crt-det-box' });
+            var top = el('div', { className: 'crt-mcard-head' });
+            var left = el('div', { className: 'crt-cell-stack' });
+            left.appendChild(permBadge(b.permanent_case_number));
+            left.appendChild(el('span', { className: 'crt-cell-sub' }, 'Temp. ' + b.temporary_case_number));
+            left.appendChild(el('span', { className: 'crt-court-code' }, b.bundle_reference_number));
+            top.appendChild(left);
+            top.appendChild(el('span', { className: 'crt-badge ' + (b.movement_status === 'RECEIVED' ? 'is-active' : 'is-info') }, b.movement_status));
+            card.appendChild(top);
+            var tblLbl = (!b.current_table_name || b.current_table_name === 'No Work Table') ? 'Section Custody' : b.current_table_name;
+            card.appendChild(el('div', { className: 'crt-cell-sub' }, b.physical_court_name + ' · ' + b.current_section_name + ' · ' + tblLbl));
+            var acts = el('div', { className: 'crt-mt-8' });
+            acts.appendChild(el('button', { type: 'button', className: 'crt-btn crt-btn-sm crt-btn-primary', 'data-open-bundle': String(b.bundle_id) }, 'View Details'));
+            card.appendChild(acts);
+            wrap.appendChild(card);
+        });
+        detailBody.appendChild(wrap);
+    }
+
+    function renderSectionDocuments(data) {
+        clearEl(detailBody);
+        if (!data.items || data.items.length === 0) {
+            detailBody.appendChild(el('div', { className: 'crt-empty' }, 'No separately held documents in this section.'));
+            return;
+        }
+        var wrap = el('div', { className: 'crt-drawer-list-wrap' });
+        data.items.forEach(function (d) {
+            var card = el('div', { className: 'crt-det-box' });
+            var top = el('div', { className: 'crt-mcard-head' });
+            var left = el('div', { className: 'crt-cell-stack' });
+            left.appendChild(el('strong', null, d.document_title));
+            left.appendChild(el('span', { className: 'crt-cell-sub' }, d.document_type_name + ' · Temp. ' + d.temporary_case_number));
+            top.appendChild(left);
+            top.appendChild(el('span', { className: 'crt-badge is-amber' }, d.physical_presence_status));
+            card.appendChild(top);
+            var acts = el('div', { className: 'crt-mt-8' });
+            acts.appendChild(el('button', { type: 'button', className: 'crt-btn crt-btn-sm', 'data-open-bundle': String(d.bundle_id) }, 'View Parent Bundle'));
+            card.appendChild(acts);
+            wrap.appendChild(card);
+        });
+        detailBody.appendChild(wrap);
+    }
+
+    function renderBundleDetail(data) {
+        clearEl(detailBody);
+        var hero = el('div', { className: 'crt-det-hero' });
+        var hLeft = el('div');
+        hLeft.appendChild(el('h3', { className: 'crt-det-name' }, data.case.permanent_case_number || data.case.temporary_case_number));
+        hLeft.appendChild(el('div', { className: 'crt-det-code' }, 'Temp. ' + data.case.temporary_case_number + ' · ' + data.case.bundle_reference_number));
+        hero.appendChild(hLeft);
+        hero.appendChild(el('span', { className: 'crt-badge is-active' }, data.location.movement_status));
+        detailBody.appendChild(hero);
+
+        var locBox = el('div', { className: 'crt-det-box' });
+        locBox.appendChild(el('h4', { className: 'crt-det-box-title' }, 'Current Physical Location'));
+        var dl = el('dl', { className: 'crt-meta-grid' });
+        var tblTxt = (!data.location.current_table_name || data.location.current_table_name === 'No Work Table') ? 'Section Custody' : data.location.current_table_name;
+        [
+            ['Physical Court', data.location.physical_court_name],
+            ['Section', data.location.current_section_name],
+            ['Work Table', tblTxt],
+            ['Last Receipt', data.location.last_receipt_ist],
+            ['Received By', data.location.received_by],
+            ['Registered Documents', data.document_summary.total_registered]
+        ].forEach(function (pair) {
+            var w = el('div');
+            w.appendChild(el('dt', null, pair[0]));
+            w.appendChild(el('dd', null, pair[1]));
+            dl.appendChild(w);
+        });
+        locBox.appendChild(dl);
+        detailBody.appendChild(locBox);
+    }
+
     function closeDetailDrawer() {
         detailBackdrop.hidden = true;
         currentDetailCourt = null;
         returnToDetailAfterEdit = false;
+        detailStack = [];
+        activeDetailView = null;
         syncBodyLock();
         if (lastFocus && typeof lastFocus.focus === 'function') {
             lastFocus.focus();
@@ -370,7 +634,6 @@
         }
     }
 
-    // Bind buttons
     var addBtn = document.getElementById('crt-open-add-btn');
     var emptyAddBtn = document.getElementById('crt-empty-add-btn');
     if (addBtn) { addBtn.addEventListener('click', function () { openAddDrawer(false); }); }
@@ -392,6 +655,7 @@
         });
     }
 
+    if (detailBack) { detailBack.addEventListener('click', popDetailView); }
     if (detailClose) { detailClose.addEventListener('click', closeDetailDrawer); }
     if (detailCloseBtn) { detailCloseBtn.addEventListener('click', closeDetailDrawer); }
     if (detailBackdrop) {
@@ -434,7 +698,6 @@
         });
     }
 
-    // Delegated clicks
     document.addEventListener('click', function (ev) {
         var moreBtn = ev.target.closest('[data-more-toggle]');
         if (moreBtn) {
@@ -448,7 +711,6 @@
             }
             return;
         }
-
         if (!ev.target.closest('.crt-more-wrap')) {
             closeAllMenus();
         }
@@ -459,14 +721,45 @@
             return;
         }
 
+        var secBundlesBtn = ev.target.closest('[data-sec-bundles]');
+        if (secBundlesBtn) {
+            pushDetailView({
+                type: 'section_bundles',
+                courtId: secBundlesBtn.getAttribute('data-court-id'),
+                courtName: secBundlesBtn.getAttribute('data-court-name'),
+                sectionId: secBundlesBtn.getAttribute('data-sec-bundles'),
+                sectionName: secBundlesBtn.getAttribute('data-section-name')
+            });
+            return;
+        }
+
+        var secDocsBtn = ev.target.closest('[data-sec-docs]');
+        if (secDocsBtn) {
+            pushDetailView({
+                type: 'section_documents',
+                courtId: secDocsBtn.getAttribute('data-court-id'),
+                courtName: secDocsBtn.getAttribute('data-court-name'),
+                sectionId: secDocsBtn.getAttribute('data-sec-docs'),
+                sectionName: secDocsBtn.getAttribute('data-section-name')
+            });
+            return;
+        }
+
+        var openBundleBtn = ev.target.closest('[data-open-bundle]');
+        if (openBundleBtn) {
+            pushDetailView({
+                type: 'bundle_detail',
+                bundleId: openBundleBtn.getAttribute('data-open-bundle')
+            });
+            return;
+        }
+
         var editBtn = ev.target.closest('[data-edit-court]');
         if (editBtn) {
             openEditDrawer({
                 id: editBtn.getAttribute('data-edit-court'),
                 code: editBtn.getAttribute('data-court-code'),
-                name: editBtn.getAttribute('data-court-name'),
-                category: editBtn.getAttribute('data-court-category'),
-                order: editBtn.getAttribute('data-display-order')
+                name: editBtn.getAttribute('data-court-name')
             }, false, false);
             return;
         }
@@ -495,20 +788,21 @@
             return;
         }
         if (detailBackdrop && !detailBackdrop.hidden) {
-            closeDetailDrawer();
+            if (detailStack.length > 0) {
+                popDetailView();
+            } else {
+                closeDetailDrawer();
+            }
         }
     });
 
-    // Reopen drawer on server-side validation error with preserved values
     if (reopenMode === 'create') {
         openAddDrawer(true);
     } else if (reopenMode === 'edit') {
         openEditDrawer({
             id: formCourtId.value,
             code: inCode.value,
-            name: inName.value,
-            category: inCat.value,
-            order: inOrder.value
+            name: inName.value
         }, true, false);
     }
 })();

@@ -51,6 +51,8 @@ body {
     height: 100svh;
     overflow-y: auto;
     overflow-x: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
     border-right: 1px solid rgba(255, 255, 255, 0.06);
     transition: width var(--ad-ease), min-width var(--ad-ease), transform var(--ad-ease);
     z-index: 60;
@@ -60,9 +62,17 @@ body {
     width: 6px;
 }
 
+.admin-sidebar::-webkit-scrollbar-track {
+    background: transparent;
+}
+
 .admin-sidebar::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.2);
     border-radius: 999px;
+}
+
+.admin-sidebar::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.34);
 }
 
 /* Sidebar Brand Header */

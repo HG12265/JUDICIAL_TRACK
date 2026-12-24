@@ -85,8 +85,10 @@ final class CourtManagementUiTestRunner
             $this->assert(str_contains($pageSrc, 'AccessControl::requireSuperAdmin'), 'Super Admin guard present');
             $this->assert(str_contains($pageSrc, 'AccessControl::verifyCsrfOrAbort'), 'CSRF verification present');
             $this->assert(str_contains($pageSrc, 'SessionManager::csrfField()'), 'CSRF token field rendered');
-            $this->assert(str_contains($pageSrc, 'admin-courts.css?v=4.0'), 'Scoped CSS linked');
-            $this->assert(str_contains($pageSrc, 'admin-courts.js?v=4.0'), 'Scoped JS linked');
+            $this->assert(str_contains($pageSrc, 'admin-courts.css?v=4.1'), 'Scoped CSS linked');
+            $this->assert(str_contains($pageSrc, 'admin-courts.js?v=4.1'), 'Scoped JS linked');
+            $this->assert(!str_contains($pageSrc, 'court_category'), 'court_category completely removed from Court Management UI');
+            $this->assert(!str_contains($pageSrc, 'name="display_order"'), 'display_order input removed from Add/Edit Court forms');
 
             $port = random_int(19600, 19899);
             $baseUrl = 'http://127.0.0.1:' . $port;
@@ -125,6 +127,49 @@ final class CourtManagementUiTestRunner
                 }
                 proc_terminate($proc);
                 proc_close($proc);
+            }
+        });
+
+        $this->test('CRT-05: Migration 029 archives court_category, auto code suggest & auto display_order work safely', function () use ($pdo) {
+            $hasCol = (bool) $pdo->query("SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='courts' AND column_name='court_category'")->fetchColumn();
+            $this->assert(!$hasCol, 'Active courts.court_category column removed by Migration 029');
+
+            $hasArchive = (bool) $pdo->query("SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='court_category_archive'")->fetchColumn();
+            $this->assert($hasArchive, 'court_category_archive table exists');
+
+            $hasCaseType = (bool) $pdo->query("SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='cases' AND column_name='case_type'")->fetchColumn();
+            $this->assert($hasCaseType, 'Existing cases.case_type column preserved untouched');
+
+            $sFmy = OrganisationService::suggestCourtCode($pdo, 'Salem Family Court');
+            $sDct = OrganisationService::suggestCourtCode($pdo, 'Salem District Court');
+            $sCvl = OrganisationService::suggestCourtCode($pdo, 'Salem Civil Court');
+            $this->assert((bool) preg_match('/^SLM-FMY-\d{3}$/', $sFmy), 'Family court suggestion matches SLM-FMY-###');
+            $this->assert((bool) preg_match('/^SLM-DCT-\d{3}$/', $sDct), 'District court suggestion matches SLM-DCT-###');
+            $this->assert((bool) preg_match('/^SLM-CVL-\d{3}$/', $sCvl), 'Civil court suggestion matches SLM-CVL-###');
+
+            // Verify auto display_order ignores client-supplied value and update preserves it
+            $saId = (int) $pdo->query("SELECT user_id FROM users LIMIT 1")->fetchColumn();
+            $activeCnt = (int) $pdo->query("SELECT COUNT(*) FROM courts WHERE is_active = TRUE")->fetchColumn();
+            if ($activeCnt < OrganisationService::MAX_COURTS) {
+                $tag = 'AUTO' . bin2hex(random_bytes(2));
+                $cid = OrganisationService::createCourt($pdo, [
+                    'court_name'    => 'Auto Order Test Court ' . $tag,
+                    'court_code'    => 'SLM-' . strtoupper($tag),
+                    'display_order' => 1, // ignored server-side
+                ], $saId, '127.0.0.1');
+                try {
+                    $c1 = OrganisationService::getCourt($pdo, $cid);
+                    $origOrder = (int) $c1['display_order'];
+                    OrganisationService::updateCourt($pdo, $cid, [
+                        'court_name'    => 'Auto Order Test Court Edited ' . $tag,
+                        'court_code'    => 'SLM-' . strtoupper($tag),
+                        'display_order' => 99, // ignored on edit
+                    ], $saId, '127.0.0.1');
+                    $c2 = OrganisationService::getCourt($pdo, $cid);
+                    $this->assert((int) $c2['display_order'] === $origOrder, 'updateCourt preserves existing display_order');
+                } finally {
+                    $pdo->exec("UPDATE courts SET is_active = FALSE WHERE court_id = $cid");
+                }
             }
         });
 

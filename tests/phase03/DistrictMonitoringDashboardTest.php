@@ -72,7 +72,7 @@ final class DistrictMonitoringDashboardTestRunner
 
         $this->test('MON-02: Court list includes zero-count courts and section subtotals match court custody', function () use ($pdo) {
             $tag = 'MONC' . bin2hex(random_bytes(3));
-            $cid = (int) $pdo->query("INSERT INTO courts (court_code, court_name, court_category, display_order, is_active) VALUES ('$tag', 'Zero Test Court $tag', 'CIVIL', 99, TRUE) RETURNING court_id")->fetchColumn();
+            $cid = (int) $pdo->query("INSERT INTO courts (court_code, court_name, display_order, is_active) VALUES ('$tag', 'Zero Test Court $tag', 99, TRUE) RETURNING court_id")->fetchColumn();
             try {
                 $courts = DistrictMonitoringService::listCourts($pdo, $tag, 'all');
                 $this->assert(count($courts) === 1, 'Zero-count court appears in tracker');

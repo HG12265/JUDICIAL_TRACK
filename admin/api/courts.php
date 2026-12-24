@@ -2,8 +2,9 @@
 declare(strict_types=1);
 
 /**
- * JUDICIAL TRACK — Super Admin Court Details Read-Only JSON API
+ * JUDICIAL TRACK — Super Admin Court Management Read-Only JSON API (UI Phase 04.1)
  * Strictly SUPER_ADMIN only, private no-store caching.
+ * Reuses OrganisationService and DistrictMonitoringService.
  */
 
 require_once dirname(__DIR__, 2) . '/includes/bootstrap.php';
@@ -13,6 +14,7 @@ require_once dirname(__DIR__, 2) . '/includes/services/AuditService.php';
 require_once dirname(__DIR__, 2) . '/includes/auth/AuthService.php';
 require_once dirname(__DIR__, 2) . '/includes/middleware/AccessControl.php';
 require_once dirname(__DIR__, 2) . '/includes/services/OrganisationService.php';
+require_once dirname(__DIR__, 2) . '/includes/services/DistrictMonitoringService.php';
 
 jt_send_security_headers();
 header('Content-Type: application/json; charset=utf-8');
@@ -38,14 +40,75 @@ if (!$user['is_super_admin']) {
     exit;
 }
 
-$courtId = (int) ($_GET['court_id'] ?? 0);
-if ($courtId < 1 || $courtId > 32767) {
-    http_response_code(400);
-    echo json_encode(['ok' => false, 'message' => 'Valid court_id is required.']);
-    exit;
-}
+$action = strtolower(trim((string) ($_GET['action'] ?? 'details')));
 
 try {
+    if ($action === 'suggest_code') {
+        $name = trim((string) ($_GET['name'] ?? ''));
+        if ($name === '') {
+            echo json_encode(['ok' => true, 'court_code' => '']);
+            exit;
+        }
+        echo json_encode([
+            'ok'         => true,
+            'court_code' => OrganisationService::suggestCourtCode($pdo, $name),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'section_bundles') {
+        $courtId = (int) ($_GET['court_id'] ?? 0);
+        $sectionId = (int) ($_GET['section_id'] ?? 0);
+        $page = max(1, (int) ($_GET['page'] ?? 1));
+        $pageSize = (int) ($_GET['page_size'] ?? 25);
+        if ($courtId < 1 || $courtId > 32767 || $sectionId < 1) {
+            throw new InvalidArgumentException('Valid court_id and section_id are required.');
+        }
+        $data = DistrictMonitoringService::listBundles($pdo, [
+            'court_id'   => $courtId,
+            'section_id' => $sectionId,
+        ], $page, $pageSize, false);
+        echo json_encode(['ok' => true, 'data' => $data], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'section_documents') {
+        $courtId = (int) ($_GET['court_id'] ?? 0);
+        $sectionId = (int) ($_GET['section_id'] ?? 0);
+        $page = max(1, (int) ($_GET['page'] ?? 1));
+        $pageSize = (int) ($_GET['page_size'] ?? 25);
+        if ($courtId < 1 || $courtId > 32767 || $sectionId < 1) {
+            throw new InvalidArgumentException('Valid court_id and section_id are required.');
+        }
+        $chk = $pdo->prepare('SELECT 1 FROM sections WHERE section_id = :sid AND court_id = :cid');
+        $chk->execute([':sid' => $sectionId, ':cid' => $courtId]);
+        if ($chk->fetchColumn() === false) {
+            throw new InvalidArgumentException('Section does not belong to the selected court.');
+        }
+        $data = DistrictMonitoringService::listSeparateDocuments($pdo, [
+            'court_id'   => $courtId,
+            'section_id' => $sectionId,
+        ], $page, $pageSize, false);
+        echo json_encode(['ok' => true, 'data' => $data], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'bundle_detail') {
+        $bundleId = (int) ($_GET['bundle_id'] ?? 0);
+        if ($bundleId < 1) {
+            throw new InvalidArgumentException('Valid bundle_id is required.');
+        }
+        echo json_encode([
+            'ok'   => true,
+            'data' => DistrictMonitoringService::getBundleDetails($pdo, $bundleId),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $courtId = (int) ($_GET['court_id'] ?? 0);
+    if ($courtId < 1 || $courtId > 32767) {
+        throw new InvalidArgumentException('Valid court_id is required.');
+    }
     $data = OrganisationService::getCourtDetailsData($pdo, $courtId);
     if ($data === null) {
         http_response_code(404);
@@ -53,7 +116,10 @@ try {
         exit;
     }
     echo json_encode(['ok' => true, 'data' => $data], JSON_UNESCAPED_UNICODE);
+} catch (InvalidArgumentException $e) {
+    http_response_code(400);
+    echo json_encode(['ok' => false, 'message' => $e->getMessage()]);
 } catch (Throwable) {
     http_response_code(500);
-    echo json_encode(['ok' => false, 'message' => 'Unable to load court details right now.']);
+    echo json_encode(['ok' => false, 'message' => 'Unable to load court data right now.']);
 }

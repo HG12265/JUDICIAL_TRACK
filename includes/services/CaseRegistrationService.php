@@ -169,7 +169,7 @@ final class CaseRegistrationService
     public static function listActiveCourtsWithSealing(PDO $pdo): array
     {
         $courts = $pdo->query(
-            'SELECT court_id, court_code, court_name, court_category, display_order
+            'SELECT court_id, court_code, court_name, display_order
              FROM courts
              WHERE is_active = TRUE
              ORDER BY display_order ASC, court_name ASC'

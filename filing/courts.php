@@ -82,7 +82,6 @@ WorkspaceLayout::begin('Available Courts', 'courts', $authUser, WorkspaceNav::fi
                             <th>Order</th>
                             <th>Court Code</th>
                             <th>Court Name</th>
-                            <th>Category</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -91,7 +90,6 @@ WorkspaceLayout::begin('Available Courts', 'courts', $authUser, WorkspaceNav::fi
                                 <td><?= e($c['display_order']) ?></td>
                                 <td class="mono"><?= e($c['court_code']) ?></td>
                                 <td><strong><?= e($c['court_name']) ?></strong></td>
-                                <td><?= e($c['court_category']) ?></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>

@@ -67,7 +67,7 @@ final class DashboardService
     public static function getCourtOverview(PDO $pdo, int $limit = 10): array
     {
         $stmt = $pdo->prepare(
-            "SELECT c.court_id, c.court_code, c.court_name, c.court_category, c.is_active,
+            "SELECT c.court_id, c.court_code, c.court_name, c.is_active,
                     COALESCE((SELECT COUNT(*) FROM sections s WHERE s.court_id = c.court_id), 0) AS section_count,
                     COALESCE((SELECT COUNT(*) FROM section_tables st WHERE st.court_id = c.court_id), 0) AS table_count,
                     COALESCE((SELECT COUNT(DISTINCT ua.user_id) FROM user_assignments ua WHERE ua.court_id = c.court_id AND ua.is_active = TRUE), 0) AS assigned_users

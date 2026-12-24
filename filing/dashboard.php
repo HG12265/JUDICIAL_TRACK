@@ -173,14 +173,13 @@ WorkspaceLayout::begin('Common Filing Dashboard', 'dashboard', $authUser, Worksp
         <?php else: ?>
             <div class="table-responsive">
                 <table class="data-table">
-                    <thead><tr><th>Order</th><th>Court Code</th><th>Court Name</th><th>Category</th></tr></thead>
+                    <thead><tr><th>Order</th><th>Court Code</th><th>Court Name</th></tr></thead>
                     <tbody>
                         <?php foreach ($courtsPreview['rows'] as $c): ?>
                             <tr>
                                 <td><?= e($c['display_order']) ?></td>
                                 <td class="mono"><?= e($c['court_code']) ?></td>
                                 <td><strong><?= e($c['court_name']) ?></strong></td>
-                                <td><?= e($c['court_category']) ?></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>

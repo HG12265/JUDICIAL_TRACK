@@ -20,7 +20,6 @@ CREATE TABLE IF NOT EXISTS courts (
     court_id       SMALLSERIAL PRIMARY KEY,
     court_code     VARCHAR(30)  NOT NULL UNIQUE,
     court_name     VARCHAR(150) NOT NULL UNIQUE,
-    court_category VARCHAR(50)  NOT NULL DEFAULT 'DISTRICT_COURT',
     display_order  SMALLINT     NOT NULL CHECK (display_order BETWEEN 1 AND 100),
     is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),

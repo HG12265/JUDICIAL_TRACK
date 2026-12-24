@@ -261,7 +261,6 @@ final class Phase03SecurityAndAdminTestRunner
             $courtAId = OrganisationService::createCourt($pdo, [
                 'court_code'     => 'SYN-CRT-A-' . $suffix,
                 'court_name'     => 'Synthetic Court A ' . $suffix,
-                'court_category' => 'DISTRICT_COURT',
                 'display_order'  => 1,
             ], $saUserId, '127.0.0.1');
             $created['court_ids'][] = $courtAId;
@@ -269,7 +268,6 @@ final class Phase03SecurityAndAdminTestRunner
             $courtBId = OrganisationService::createCourt($pdo, [
                 'court_code'     => 'SYN-CRT-B-' . $suffix,
                 'court_name'     => 'Synthetic Court B ' . $suffix,
-                'court_category' => 'SUB_COURT',
                 'display_order'  => 2,
             ], $saUserId, '127.0.0.1');
             $created['court_ids'][] = $courtBId;
@@ -290,7 +288,6 @@ final class Phase03SecurityAndAdminTestRunner
             OrganisationService::updateCourt($pdo, $courtAId, [
                 'court_code'     => 'SYN-CRT-A-' . $suffix,
                 'court_name'     => 'Synthetic Court A Edited ' . $suffix,
-                'court_category' => 'DISTRICT_COURT',
                 'display_order'  => 1,
             ], $saUserId, '127.0.0.1');
             $editedCourt = OrganisationService::getCourt($pdo, $courtAId);

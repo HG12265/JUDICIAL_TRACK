@@ -137,7 +137,7 @@ final class Phase16StorageMovementTestRunner
                 if ($id > 0) {
                     $pdo->prepare('UPDATE courts SET court_name = :n, is_active = TRUE WHERE court_id = :id')->execute([':n' => $name, ':id' => $id]);
                 } else {
-                    $st = $pdo->prepare("INSERT INTO courts (court_code, court_name, court_category, is_active, display_order) VALUES (:c, :n, 'DISTRICT', TRUE, :ord) RETURNING court_id");
+                    $st = $pdo->prepare("INSERT INTO courts (court_code, court_name, is_active, display_order) VALUES (:c, :n, TRUE, :ord) RETURNING court_id");
                     $st->execute([':c' => $code, ':n' => $name, ':ord' => $ord]);
                     $id = (int) $st->fetchColumn();
                 }

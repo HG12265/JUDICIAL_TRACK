@@ -17,7 +17,7 @@ This data dictionary documents all **48 domain tables** and **1 migration metada
 ### `courts`
 Represents up to 33 configurable courts under Salem District Judiciary without hardcoding official names prior to supply.
 - **PK:** `court_id` (`SMALLSERIAL`)
-- **Columns:** `court_code` (`VARCHAR(30)`, UNIQUE, NOT NULL), `court_name` (`VARCHAR(150)`, UNIQUE, NOT NULL), `court_category` (`VARCHAR(50)`, NOT NULL), `display_order` (`SMALLINT`, CHECK 1..100, NOT NULL), `is_active` (`BOOLEAN`), `created_at`, `updated_at` (`TIMESTAMPTZ`).
+- **Columns:** `court_code` (`VARCHAR(30)`, UNIQUE, NOT NULL), `court_name` (`VARCHAR(150)`, UNIQUE, NOT NULL), `display_order` (`SMALLINT`, CHECK 1..100, NOT NULL — auto-assigned on insert, preserved on edit), `is_active` (`BOOLEAN`), `created_at`, `updated_at` (`TIMESTAMPTZ`). Legacy `court_category` values are archived read-only in `court_category_archive` (Migration `029_remove_court_category.sql`).
 
 ### `section_types`
 Catalogs canonical section roles (`COMMON_FILING`, `SEALING`, `SCRUTINY`, `BENCH_CLERK`, `COPY`, `STENO`, `MISCELLANEOUS`, `COURT_HALL`, `RECORD_SECTION`, `STORE_ROOM`).

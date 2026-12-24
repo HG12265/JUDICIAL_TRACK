@@ -148,8 +148,8 @@ final class Phase13StenoMovementTestRunner
                         ->execute([':n' => $name, ':id' => $id]);
                 } else {
                     $stmt = $pdo->prepare(
-                        "INSERT INTO courts (court_code, court_name, court_category, is_active, display_order)
-                         VALUES (:c, :n, 'DISTRICT', TRUE, :ord) RETURNING court_id"
+                        "INSERT INTO courts (court_code, court_name, is_active, display_order)
+                         VALUES (:c, :n, TRUE, :ord) RETURNING court_id"
                     );
                     $stmt->execute([':c' => $code, ':n' => $name, ':ord' => $ord]);
                     $id = (int) $stmt->fetchColumn();

@@ -42,11 +42,9 @@ $buildReturnUrl = static function (array $src): string {
 $error = '';
 $reopenDrawer = ''; // 'create' | 'edit'
 $formValues = [
-    'court_id'       => '',
-    'court_code'     => '',
-    'court_name'     => '',
-    'court_category' => 'DISTRICT_COURT',
-    'display_order'  => '',
+    'court_id'   => '',
+    'court_code' => '',
+    'court_name' => '',
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -84,11 +82,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'create_court' || $action === 'update_court') {
             $reopenDrawer = $action === 'update_court' ? 'edit' : 'create';
             $formValues = [
-                'court_id'       => (string) ($_POST['court_id'] ?? ''),
-                'court_code'     => (string) ($_POST['court_code'] ?? ''),
-                'court_name'     => (string) ($_POST['court_name'] ?? ''),
-                'court_category' => (string) ($_POST['court_category'] ?? 'DISTRICT_COURT'),
-                'display_order'  => (string) ($_POST['display_order'] ?? ''),
+                'court_id'   => (string) ($_POST['court_id'] ?? ''),
+                'court_code' => (string) ($_POST['court_code'] ?? ''),
+                'court_name' => (string) ($_POST['court_name'] ?? ''),
             ];
         }
     }
@@ -117,7 +113,6 @@ $page = (int) $dir['page'];
 $totalPages = (int) $dir['total_pages'];
 
 $capacityReached = $stats['remaining_capacity'] <= 0;
-$nextOrder = min(100, $stats['total_courts'] + 1);
 $hasActiveFilters = ($search !== '' || $statusFilter !== '' || $sort !== 'name_asc');
 
 $filterUrl = static function (array $overrides) use ($search, $statusFilter, $sort, $page, $pageSize): string {
@@ -144,12 +139,11 @@ AdminLayout::begin('Court Management', 'courts', $authUser, [
     ['label' => 'Court Management', 'href' => null],
 ]);
 ?>
-<link rel="stylesheet" href="/assets/css/admin-courts.css?v=4.0">
+<link rel="stylesheet" href="/assets/css/admin-courts.css?v=4.1">
 
 <div class="crt-root"
      id="crt-page"
      data-api-url="/admin/api/courts.php"
-     data-next-order="<?= e($nextOrder) ?>"
      data-capacity-reached="<?= $capacityReached ? '1' : '0' ?>"
      data-reopen-drawer="<?= e($reopenDrawer) ?>"
      data-has-error="<?= $error !== '' ? '1' : '0' ?>">
@@ -357,9 +351,7 @@ AdminLayout::begin('Court Management', 'courts', $authUser, [
                                                     class="crt-btn crt-btn-sm"
                                                     data-edit-court="<?= e($c['court_id']) ?>"
                                                     data-court-code="<?= e($c['court_code']) ?>"
-                                                    data-court-name="<?= e($c['court_name']) ?>"
-                                                    data-court-category="<?= e($c['court_category']) ?>"
-                                                    data-display-order="<?= e($c['display_order']) ?>">Edit</button>
+                                                    data-court-name="<?= e($c['court_name']) ?>">Edit</button>
                                             <div class="crt-more-wrap">
                                                 <button type="button"
                                                         class="crt-btn crt-btn-sm crt-btn-icon"
@@ -420,9 +412,7 @@ AdminLayout::begin('Court Management', 'courts', $authUser, [
                                         class="crt-btn crt-btn-sm"
                                         data-edit-court="<?= e($c['court_id']) ?>"
                                         data-court-code="<?= e($c['court_code']) ?>"
-                                        data-court-name="<?= e($c['court_name']) ?>"
-                                        data-court-category="<?= e($c['court_category']) ?>"
-                                        data-display-order="<?= e($c['display_order']) ?>">Edit</button>
+                                        data-court-name="<?= e($c['court_name']) ?>">Edit</button>
                                 <button type="button"
                                         class="crt-btn crt-btn-sm <?= $isAct ? 'crt-btn-danger-outline' : 'crt-btn-success-outline' ?>"
                                         data-toggle-status="<?= e($c['court_id']) ?>"
@@ -516,22 +506,8 @@ AdminLayout::begin('Court Management', 'courts', $authUser, [
                 <div class="crt-field">
                     <label class="crt-label" for="court_code">Court Code <span class="crt-req">*</span></label>
                     <input class="crt-input crt-input-lg crt-mono" type="text" id="court_code" name="court_code" maxlength="30" required
-                           value="<?= e($formValues['court_code']) ?>" placeholder="e.g. SLM-CRT-01">
-                    <span class="crt-help">Uppercase letters, digits, hyphens, or underscores. Must be unique.</span>
-                </div>
-
-                <div class="crt-field">
-                    <label class="crt-label" for="court_category">Court Category <span class="crt-req">*</span></label>
-                    <input class="crt-input crt-input-lg crt-mono" type="text" id="court_category" name="court_category" maxlength="50" required
-                           value="<?= e($formValues['court_category']) ?>" placeholder="DISTRICT_COURT">
-                    <span class="crt-help">Uppercase identifier such as DISTRICT_COURT, CIVIL, or CRIMINAL.</span>
-                </div>
-
-                <div class="crt-field">
-                    <label class="crt-label" for="display_order">Display Order <span class="crt-req">*</span></label>
-                    <input class="crt-input crt-input-lg" type="number" id="display_order" name="display_order" min="1" max="100" required
-                           value="<?= e($formValues['display_order'] !== '' ? $formValues['display_order'] : (string) $nextOrder) ?>">
-                    <span class="crt-help">Controls listing order (1–100).</span>
+                           value="<?= e($formValues['court_code']) ?>" placeholder="e.g. SLM-FMY-001">
+                    <span class="crt-help" id="crt-code-help">Automatically suggested. You can edit this code.</span>
                 </div>
             </div>
 
@@ -548,9 +524,13 @@ AdminLayout::begin('Court Management', 'courts', $authUser, [
     <div class="crt-drawer crt-drawer-detail" role="dialog" aria-modal="true" aria-labelledby="crt-detail-title">
         <div class="crt-drawer-head">
             <div class="crt-drawer-head-left">
+                <button type="button" class="crt-btn crt-btn-sm" id="crt-detail-back" hidden>
+                    <span aria-hidden="true">&larr;</span>
+                    <span id="crt-detail-back-label">Back</span>
+                </button>
                 <div>
                     <h2 class="crt-drawer-title" id="crt-detail-title">Court Details</h2>
-                    <p class="crt-drawer-sub">Read-only organisational and custody summary</p>
+                    <p class="crt-drawer-sub" id="crt-detail-sub">Read-only organisational and custody summary</p>
                 </div>
             </div>
             <button type="button" class="crt-close" id="crt-detail-close" aria-label="Close court details">&times;</button>
@@ -598,6 +578,6 @@ AdminLayout::begin('Court Management', 'courts', $authUser, [
     </div>
 </div>
 
-<script src="/assets/js/admin-courts.js?v=4.0" defer></script>
+<script src="/assets/js/admin-courts.js?v=4.1" defer></script>
 <?php
 AdminLayout::end();

@@ -218,7 +218,7 @@ final class DistrictMonitoringService
         $whereSql = count($where) > 0 ? 'WHERE ' . implode(' AND ', $where) : '';
 
         $sql = "SELECT
-                    c.court_id, c.court_code, c.court_name, c.court_category, c.is_active,
+                    c.court_id, c.court_code, c.court_name, c.is_active,
                     COALESCE(sec.section_count, 0) AS section_count,
                     COALESCE(tbl.table_count, 0) AS table_count,
                     COALESCE(cas.total_cases, 0) AS total_cases,
@@ -278,7 +278,6 @@ final class DistrictMonitoringService
                 'court_id'           => (int) $r['court_id'],
                 'court_code'         => (string) $r['court_code'],
                 'court_name'         => (string) $r['court_name'],
-                'court_category'     => (string) ($r['court_category'] ?? ''),
                 'is_active'          => (bool) $r['is_active'],
                 'section_count'      => (int) $r['section_count'],
                 'table_count'        => (int) $r['table_count'],

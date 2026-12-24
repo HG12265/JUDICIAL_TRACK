@@ -24,7 +24,7 @@ final class OrganisationService
         $params = [];
 
         if ($search !== '') {
-            $where[] = '(c.court_code ILIKE :search OR c.court_name ILIKE :search OR c.court_category ILIKE :search)';
+            $where[] = '(c.court_code ILIKE :search OR c.court_name ILIKE :search)';
             $params[':search'] = '%' . $search . '%';
         }
         if ($status === 'active') {
@@ -36,7 +36,7 @@ final class OrganisationService
         $whereSql = count($where) > 0 ? 'WHERE ' . implode(' AND ', $where) : '';
 
         $stmt = $pdo->prepare(
-            "SELECT c.court_id, c.court_code, c.court_name, c.court_category, c.display_order,
+            "SELECT c.court_id, c.court_code, c.court_name, c.display_order,
                     c.is_active, c.created_at, c.updated_at,
                     COUNT(DISTINCT s.section_id) AS section_count,
                     COUNT(DISTINCT st.table_id) AS table_count,
@@ -101,7 +101,7 @@ final class OrganisationService
 
         $search = trim($search);
         if ($search !== '') {
-            $where[] = '(c.court_code ILIKE :search OR c.court_name ILIKE :search OR c.court_category ILIKE :search)';
+            $where[] = '(c.court_code ILIKE :search OR c.court_name ILIKE :search)';
             $params[':search'] = '%' . $search . '%';
         }
         if ($status === 'active') {
@@ -140,7 +140,7 @@ final class OrganisationService
         $offset = ($page - 1) * $pageSize;
 
         $sql = "SELECT
-                    c.court_id, c.court_code, c.court_name, c.court_category,
+                    c.court_id, c.court_code, c.court_name,
                     c.display_order, c.is_active, c.created_at, c.updated_at,
                     COALESCE((SELECT COUNT(*) FROM sections s WHERE s.court_id = c.court_id), 0)::INT AS section_count,
                     COALESCE((SELECT COUNT(*) FROM sections s WHERE s.court_id = c.court_id AND s.is_active = TRUE), 0)::INT AS active_sections,
@@ -267,7 +267,6 @@ final class OrganisationService
                 'court_id'       => (int) $court['court_id'],
                 'court_code'     => (string) $court['court_code'],
                 'court_name'     => (string) $court['court_name'],
-                'court_category' => (string) $court['court_category'],
                 'display_order'  => (int) $court['display_order'],
                 'is_active'      => (bool) $court['is_active'],
                 'created_at_ist' => $fmtDate(isset($court['created_at']) ? (string) $court['created_at'] : null),
@@ -297,19 +296,110 @@ final class OrganisationService
         return $row !== false ? $row : null;
     }
 
+    /**
+     * Suggest a readable, unique court code from the official court name (e.g. SLM-FMY-001).
+     * Never depends on legacy court_category and never overwrites existing records.
+     */
+    public static function suggestCourtCode(PDO $pdo, string $courtName): string
+    {
+        $clean = strtoupper((string) preg_replace('/[^A-Za-z0-9\s]+/', ' ', trim($courtName)));
+        $tokens = array_values(array_filter(preg_split('/\s+/', $clean) ?: [], static fn (string $t): bool => $t !== ''));
+
+        $stopWords = ['SALEM', 'THE', 'OF', 'AND', 'FOR', 'AT', 'IN', 'COURT', 'COURTS', 'NO'];
+        $meaningful = array_values(array_filter($tokens, static fn (string $t): bool => !in_array($t, $stopWords, true)));
+
+        $dict = [
+            'FAMILY'     => 'FMY',
+            'DISTRICT'   => 'DCT',
+            'CIVIL'      => 'CVL',
+            'CRIMINAL'   => 'CRM',
+            'SESSIONS'   => 'SES',
+            'MAGISTRATE' => 'MAG',
+            'JUDICIAL'   => 'JUD',
+            'PRINCIPAL'  => 'PRN',
+            'ADDITIONAL' => 'ADD',
+            'SUB'        => 'SUB',
+            'SUBORDINATE'=> 'SUB',
+            'LABOUR'     => 'LAB',
+            'COMMERCIAL' => 'COM',
+            'SPECIAL'    => 'SPL',
+            'FAST'       => 'FST',
+            'MAHILA'     => 'MHL',
+            'MUNSIF'     => 'MNS',
+            'CHIEF'      => 'CHF',
+            'MOTOR'      => 'MCT',
+            'ACCIDENT'   => 'ACC',
+            'CLAIMS'     => 'CLM',
+            'CONSUMER'   => 'CNS',
+            'METROPOLITAN' => 'MTP',
+        ];
+
+        $abbr = '';
+        foreach ($meaningful as $word) {
+            if (isset($dict[$word])) {
+                $abbr = $dict[$word];
+                break;
+            }
+        }
+        if ($abbr === '') {
+            $basis = $meaningful[0] ?? ($tokens[0] ?? 'CRT');
+            $cons = (string) preg_replace('/[AEIOU]/', '', $basis);
+            $abbr = substr(strlen($cons) >= 3 ? $cons : $basis, 0, 3);
+            $abbr = str_pad(strtoupper($abbr), 3, 'X');
+        }
+
+        $prefix = 'SLM-' . $abbr . '-';
+        $stmt = $pdo->prepare('SELECT court_code FROM courts WHERE court_code LIKE :pfx');
+        $stmt->execute([':pfx' => $prefix . '%']);
+        $usedNums = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $existing) {
+            if (preg_match('/^' . preg_quote($prefix, '/') . '(\d{3})$/', (string) $existing, $m)) {
+                $usedNums[(int) $m[1]] = true;
+            }
+        }
+        $seq = 1;
+        while (isset($usedNums[$seq])) {
+            $seq++;
+        }
+        return $prefix . str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Compute next valid display_order (1..100) safely inside an active transaction.
+     */
+    private static function nextDisplayOrder(PDO $pdo): int
+    {
+        $max = (int) $pdo->query('SELECT COALESCE(MAX(display_order), 0) FROM courts')->fetchColumn();
+        if ($max < 100) {
+            return $max + 1;
+        }
+        $used = array_flip(array_map('intval', $pdo->query('SELECT display_order FROM courts')->fetchAll(PDO::FETCH_COLUMN)));
+        for ($i = 1; $i <= 100; $i++) {
+            if (!isset($used[$i])) {
+                return $i;
+            }
+        }
+        throw new RuntimeException('No available display order slots remain (1–100).');
+    }
+
     public static function createCourt(PDO $pdo, array $input, int $actorUserId, ?string $ip): int
     {
-        $courtCode = Validator::validateCode($input['court_code'] ?? '', 'Court Code', 30);
         $courtName = Validator::requireNonEmpty($input['court_name'] ?? '', 'Court Name', 150);
-        $courtCategory = Validator::validateCode($input['court_category'] ?? 'DISTRICT_COURT', 'Court Category', 50);
-        $displayOrder = Validator::validatePositiveInt($input['display_order'] ?? 1, 'Display Order', 1, 100);
+        $rawCode = trim((string) ($input['court_code'] ?? ''));
 
         $pdo->beginTransaction();
         try {
+            // Serialize concurrent court creation for capacity & automatic display_order integrity
+            $pdo->exec('LOCK TABLE courts IN SHARE ROW EXCLUSIVE MODE');
+
             $totalCourts = (int) $pdo->query('SELECT COUNT(*) FROM courts WHERE is_active = TRUE')->fetchColumn();
             if ($totalCourts >= self::MAX_COURTS) {
                 throw new RuntimeException(sprintf('Maximum active court limit (%d) reached.', self::MAX_COURTS));
             }
+
+            $courtCode = $rawCode !== ''
+                ? Validator::validateCode($rawCode, 'Court Code', 30)
+                : self::suggestCourtCode($pdo, $courtName);
 
             $dup = $pdo->prepare('SELECT 1 FROM courts WHERE court_code = :code OR LOWER(court_name) = LOWER(:name) LIMIT 1');
             $dup->execute([':code' => $courtCode, ':name' => $courtName]);
@@ -317,15 +407,16 @@ final class OrganisationService
                 throw new RuntimeException('A court with this code or name already exists.');
             }
 
+            $displayOrder = self::nextDisplayOrder($pdo);
+
             $stmt = $pdo->prepare(
-                'INSERT INTO courts (court_code, court_name, court_category, display_order, is_active)
-                 VALUES (:code, :name, :cat, :ord, TRUE)
+                'INSERT INTO courts (court_code, court_name, display_order, is_active)
+                 VALUES (:code, :name, :ord, TRUE)
                  RETURNING court_id'
             );
             $stmt->execute([
                 ':code' => $courtCode,
                 ':name' => $courtName,
-                ':cat'  => $courtCategory,
                 ':ord'  => $displayOrder,
             ]);
             $courtId = (int) $stmt->fetchColumn();
@@ -339,10 +430,11 @@ final class OrganisationService
                 (string) $courtId,
                 null,
                 [
-                    'scope'      => 'COURT:' . $courtCode,
-                    'court_code' => $courtCode,
-                    'court_name' => $courtName,
-                    'result'     => 'SUCCESS',
+                    'scope'         => 'COURT:' . $courtCode,
+                    'court_code'    => $courtCode,
+                    'court_name'    => $courtName,
+                    'display_order' => $displayOrder,
+                    'result'        => 'SUCCESS',
                 ],
                 $ip
             );
@@ -361,8 +453,6 @@ final class OrganisationService
     {
         $courtCode = Validator::validateCode($input['court_code'] ?? '', 'Court Code', 30);
         $courtName = Validator::requireNonEmpty($input['court_name'] ?? '', 'Court Name', 150);
-        $courtCategory = Validator::validateCode($input['court_category'] ?? 'DISTRICT_COURT', 'Court Category', 50);
-        $displayOrder = Validator::validatePositiveInt($input['display_order'] ?? 1, 'Display Order', 1, 100);
 
         $pdo->beginTransaction();
         try {
@@ -382,15 +472,14 @@ final class OrganisationService
                 throw new RuntimeException('Another court with this code or name already exists.');
             }
 
+            // Preserve existing display_order without reordering
             $pdo->prepare(
                 'UPDATE courts
-                 SET court_code = :code, court_name = :name, court_category = :cat, display_order = :ord
+                 SET court_code = :code, court_name = :name
                  WHERE court_id = :id'
             )->execute([
                 ':code' => $courtCode,
                 ':name' => $courtName,
-                ':cat'  => $courtCategory,
-                ':ord'  => $displayOrder,
                 ':id'   => $courtId,
             ]);
 
@@ -402,18 +491,14 @@ final class OrganisationService
                 'courts',
                 (string) $courtId,
                 [
-                    'court_code'     => $before['court_code'],
-                    'court_name'     => $before['court_name'],
-                    'court_category' => $before['court_category'],
-                    'display_order'  => $before['display_order'],
+                    'court_code' => $before['court_code'],
+                    'court_name' => $before['court_name'],
                 ],
                 [
-                    'scope'          => 'COURT:' . $courtCode,
-                    'court_code'     => $courtCode,
-                    'court_name'     => $courtName,
-                    'court_category' => $courtCategory,
-                    'display_order'  => $displayOrder,
-                    'result'         => 'SUCCESS',
+                    'scope'      => 'COURT:' . $courtCode,
+                    'court_code' => $courtCode,
+                    'court_name' => $courtName,
+                    'result'     => 'SUCCESS',
                 ],
                 $ip
             );

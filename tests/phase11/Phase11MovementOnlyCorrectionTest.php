@@ -118,8 +118,8 @@ final class Phase11MovementOnlyCorrectionTestRunner
             // 2. Fixture setup reusing stable court codes (MAX_COURTS=33 safe)
             $upsertCourt = function (string $code, string $name, int $order) use ($pdo, &$created): int {
                 $stmt = $pdo->prepare(
-                    "INSERT INTO courts (court_code, court_name, court_category, display_order, is_active)
-                     VALUES (:cc, :cn, 'CIVIL', :ord, TRUE)
+                    "INSERT INTO courts (court_code, court_name, display_order, is_active)
+                     VALUES (:cc, :cn, :ord, TRUE)
                      ON CONFLICT (court_code) DO UPDATE SET court_name = EXCLUDED.court_name, is_active = TRUE
                      RETURNING court_id"
                 );
