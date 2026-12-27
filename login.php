@@ -514,6 +514,6 @@ $flashes = SessionManager::consumeFlashes();
     <?php if ($qrImageUploadEnabled): ?>
         <script src="assets/js/staff-qr-image-decode.js" defer></script>
     <?php endif; ?>
-    <script src="assets/js/staff-qr-login.js?v=2.0" defer></script>
+    <script src="assets/js/staff-qr-login.js?v=2.1" defer></script>
 </body>
 </html>

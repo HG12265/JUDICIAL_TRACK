@@ -52,9 +52,13 @@
 
     var activeStream = null;
     var rafId = null;
+    var scanCtx = null;
     var scanningPaused = false;
     var submittingScan = false;
     var lastDetectedAt = 0;
+    var lastScanAt = 0;
+    var SCAN_INTERVAL_MS = 200;
+    var MAX_SCAN_WIDTH = 640;
 
     function setStatus(message, level) {
         if (!statusEl) {
@@ -230,27 +234,41 @@
         });
     }
 
-    function scanFrame() {
+    function scanFrame(timestamp) {
         if (scanningPaused || !video || !canvas || !activeStream) {
             return;
         }
-        if (video.readyState === video.HAVE_ENOUGH_DATA && typeof window.jsQR === 'function') {
-            var w = video.videoWidth;
-            var h = video.videoHeight;
-            if (w > 0 && h > 0) {
-                canvas.width = w;
-                canvas.height = h;
-                var ctx = canvas.getContext('2d', { willReadFrequently: true });
-                ctx.drawImage(video, 0, 0, w, h);
-                var imageData = ctx.getImageData(0, 0, w, h);
-                var code = window.jsQR(imageData.data, w, h, { inversionAttempts: 'dontInvert' });
-                if (code && code.data) {
-                    var now = Date.now();
-                    if (now - lastDetectedAt > 1200) {
-                        lastDetectedAt = now;
-                        scanningPaused = true;
-                        sendScannedToken(code.data);
-                        return;
+        var nowTs = typeof timestamp === 'number' ? timestamp : Date.now();
+        if (nowTs - lastScanAt >= SCAN_INTERVAL_MS) {
+            lastScanAt = nowTs;
+            if (video.readyState === video.HAVE_ENOUGH_DATA && typeof window.jsQR === 'function') {
+                var vw = video.videoWidth;
+                var vh = video.videoHeight;
+                if (vw > 0 && vh > 0) {
+                    // Downscale to prevent high memory spikes on mobile browsers
+                    var scale = vw > MAX_SCAN_WIDTH ? (MAX_SCAN_WIDTH / vw) : 1;
+                    var w = Math.max(1, Math.round(vw * scale));
+                    var h = Math.max(1, Math.round(vh * scale));
+                    if (canvas.width !== w || canvas.height !== h) {
+                        canvas.width = w;
+                        canvas.height = h;
+                    }
+                    if (!scanCtx) {
+                        scanCtx = canvas.getContext('2d', { willReadFrequently: true });
+                    }
+                    if (scanCtx) {
+                        scanCtx.drawImage(video, 0, 0, w, h);
+                        var imageData = scanCtx.getImageData(0, 0, w, h);
+                        var code = window.jsQR(imageData.data, w, h, { inversionAttempts: 'dontInvert' });
+                        if (code && code.data) {
+                            var now = Date.now();
+                            if (now - lastDetectedAt > 1200) {
+                                lastDetectedAt = now;
+                                scanningPaused = true;
+                                sendScannedToken(code.data);
+                                return;
+                            }
+                        }
                     }
                 }
             }
@@ -264,11 +282,12 @@
             return;
         }
         stopCamera();
+        var videoConstraints = deviceId
+            ? { deviceId: { exact: deviceId }, width: { ideal: 640 }, height: { ideal: 480 } }
+            : { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } };
         var constraints = {
             audio: false,
-            video: deviceId
-                ? { deviceId: { exact: deviceId } }
-                : { facingMode: 'environment' }
+            video: videoConstraints
         };
         setStatus('Requesting camera permission...', 'warn');
         navigator.mediaDevices.getUserMedia(constraints).then(function (stream) {
@@ -276,9 +295,14 @@
             if (video) {
                 video.srcObject = stream;
                 video.setAttribute('playsinline', 'true');
-                video.play();
+                video.muted = true;
+                var playPromise = video.play();
+                if (playPromise && typeof playPromise.catch === 'function') {
+                    playPromise.catch(function () {});
+                }
             }
             scanningPaused = false;
+            lastScanAt = 0;
             if (startBtn) {
                 startBtn.disabled = true;
             }
