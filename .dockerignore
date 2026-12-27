@@ -10,7 +10,7 @@
 .idea
 
 # Dependencies (installed inside Docker image)
-vendor
+/vendor
 
 # Non-runtime directories & dev files
 tests

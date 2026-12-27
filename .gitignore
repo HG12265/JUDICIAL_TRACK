@@ -14,4 +14,4 @@ Thumbs.db
 *.tmp
 
 # Composer dependencies (composer.json & composer.lock remain tracked)
-vendor/
+/vendor/
