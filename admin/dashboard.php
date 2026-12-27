@@ -92,7 +92,7 @@ AdminLayout::begin('Dashboard', 'dashboard', $authUser, [
                     </span>
                 </div>
                 <span class="mon-stat-val" id="stat-sections-total"><?= e($adminStats['sections_total']) ?></span>
-                <span class="mon-stat-note"><span id="stat-active-sections"><?= e($adminStats['active_sections']) ?></span> active</span>
+                <span class="mon-stat-note"><span id="stat-active-sections"><?= e($adminStats['active_sections']) ?></span> active (incl. Common Filing)</span>
             </a>
 
             <a class="mon-stat" href="/admin/tables/index.php">
