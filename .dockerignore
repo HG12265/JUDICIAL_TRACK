@@ -1,0 +1,21 @@
+# Secrets & local environment files
+.env
+.env.*
+!.env.example
+
+# Version control & editor metadata
+.git
+.gitignore
+.vscode
+.idea
+
+# Dependencies (installed inside Docker image)
+vendor
+
+# Non-runtime directories & dev files
+tests
+docs
+design-previews
+*.log
+*.tmp
+README.md
