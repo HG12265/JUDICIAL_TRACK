@@ -221,7 +221,7 @@ AdminLayout::begin('User Account Management', 'users', $authUser, [
     ['label' => 'User Accounts', 'href' => null],
 ]);
 ?>
-<link rel="stylesheet" href="/assets/css/admin-users.css?v=9.0">
+<link rel="stylesheet" href="/assets/css/admin-users.css?v=9.1">
 
 <div class="usr-root"
      id="usr-app"
@@ -745,6 +745,6 @@ AdminLayout::begin('User Account Management', 'users', $authUser, [
     </div>
 </div>
 
-<script src="/assets/js/admin-users.js?v=9.0" defer></script>
+<script src="/assets/js/admin-users.js?v=9.1" defer></script>
 <?php
 AdminLayout::end();

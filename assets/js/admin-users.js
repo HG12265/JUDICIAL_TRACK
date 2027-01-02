@@ -173,22 +173,73 @@
         if (genBar) { genBar.hidden = true; }
     }
 
+    function formatStatus(code) {
+        var map = {
+            PENDING_PIN_SETUP: 'PIN Setup Pending',
+            ACTIVE: 'Active',
+            ENABLED: 'Enabled',
+            DISABLED: 'Disabled',
+            REVOKED: 'Revoked',
+            LOCKED: 'Locked',
+            NOT_ISSUED: 'Not Issued',
+            NOT_ELIGIBLE: 'Not Eligible',
+            PENDING_ACTIVATION: 'Pending Activation',
+            SUSPENDED: 'Suspended',
+            DEACTIVATED: 'Deactivated',
+            SUCCESS: 'Successful',
+            INVALID_CREDENTIALS: 'Invalid Credentials',
+            ACCOUNT_LOCKED: 'Account Locked',
+            ACCOUNT_INACTIVE: 'Account Inactive',
+            LOGOUT: 'Signed Out'
+        };
+        var k = String(code || '').toUpperCase();
+        return map[k] || String(code || '—').replace(/_/g, ' ');
+    }
+    function statusBadge(code) {
+        var k = String(code || '').toUpperCase();
+        var cls = 'usr-pill-slate';
+        if (k === 'ACTIVE' || k === 'ENABLED' || k === 'SUCCESS') { cls = 'usr-pill-active'; }
+        else if (k === 'PENDING_PIN_SETUP' || k === 'PENDING_ACTIVATION' || k === 'LOCKED' || k === 'ACCOUNT_LOCKED' || k === 'SUSPENDED') { cls = 'usr-pill-warn'; }
+        else if (k === 'REVOKED' || k === 'INVALID_CREDENTIALS' || k === 'ACCOUNT_INACTIVE') { cls = 'usr-pill-danger'; }
+        return '<span class="usr-pill ' + cls + '">' + esc(formatStatus(k)) + '</span>';
+    }
+    function kvHtml(k, htmlVal) {
+        return '<div class="usr-kv"><div class="usr-kv-k">' + esc(k) + '</div><div class="usr-kv-v">' + htmlVal + '</div></div>';
+    }
+
+    var createForm = document.getElementById('usr-create-form');
+    var createCancelBtn = document.getElementById('usr-create-cancel');
+    var currentStep = 1;
+
     function showStep(num) {
         if (!step1 || !step2) { return; }
         var is2 = num === 2;
+        currentStep = is2 ? 2 : 1;
         step1.hidden = is2;
         step2.hidden = !is2;
         stepInd1.classList.toggle('is-active', !is2);
         stepInd1.classList.toggle('is-done', is2);
         stepInd2.classList.toggle('is-active', is2);
-        if (stepBack) { stepBack.hidden = !is2; }
+        // Step 1: Cancel + Next | Step 2: Back + Create User Account
+        if (createCancelBtn) { createCancelBtn.hidden = is2; }
         if (stepNext) { stepNext.hidden = is2; }
+        if (stepBack) { stepBack.hidden = !is2; }
         if (createSubmit) { createSubmit.hidden = !is2; }
         if (is2 && staffSel) {
             var opt = staffSel.options[staffSel.selectedIndex];
             document.getElementById('usr-sum-name').textContent = opt ? (opt.getAttribute('data-name') || '—') : '—';
             document.getElementById('usr-sum-meta').textContent = (opt ? (opt.getAttribute('data-code') || '') : '') + ' · ' + (usernameInp ? usernameInp.value.trim() : '');
+            updateRoleFields();
         }
+    }
+
+    if (createForm) {
+        createForm.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter' && currentStep === 1 && ev.target.tagName !== 'TEXTAREA') {
+                ev.preventDefault();
+                if (stepNext && !stepNext.hidden) { stepNext.click(); }
+            }
+        });
     }
 
     function openCreateDrawer() {
@@ -278,21 +329,30 @@
         if (scope === 'DISTRICT') {
             scopeInfo.textContent = 'District-wide administrative access across all courts. Password-only role (QR login disabled).';
             scopeInfo.hidden = false;
+            assignCourt.disabled = true;
+            assignSection.disabled = true;
+            assignTable.disabled = true;
         } else if (scope === 'COURT') {
             scopeInfo.textContent = 'Court Administrator role is password-only (QR login disabled).';
             scopeInfo.hidden = false;
             wrapCourt.hidden = false;
+            assignCourt.disabled = false;
             assignCourt.required = true;
+            assignSection.disabled = true;
+            assignTable.disabled = true;
         } else if (scope === 'SECTION') {
             wrapCourt.hidden = false;
             wrapSection.hidden = false;
+            assignCourt.disabled = false;
             assignCourt.required = true;
             assignSection.required = true;
+            assignTable.disabled = true;
         } else if (scope === 'TABLE') {
             wrapCourt.hidden = false;
             wrapSection.hidden = false;
             wrapTable.hidden = false;
             assignTableLbl.innerHTML = 'Assigned Physical Work Table <span class="usr-req">*</span>';
+            assignCourt.disabled = false;
             assignCourt.required = true;
             assignSection.required = true;
             assignTable.required = true;
@@ -301,6 +361,8 @@
             scopeInfo.hidden = false;
             wrapTable.hidden = false;
             assignTableLbl.textContent = 'Optional Common Filing Work Table';
+            assignCourt.disabled = true;
+            assignSection.disabled = true;
             assignTable.required = false;
             var cfTbls = allTables.filter(function (t) { return t.scope_level === 'DISTRICT'; });
             var html = '<option value="">Section-Wide Common Filing</option>';
@@ -309,6 +371,10 @@
             });
             assignTable.innerHTML = html;
             assignTable.disabled = false;
+        } else {
+            assignCourt.disabled = true;
+            assignSection.disabled = true;
+            assignTable.disabled = true;
         }
     }
 
@@ -436,57 +502,67 @@
 
         var cont = document.getElementById('usr-detail-tab-content');
         if (activeTab === 'overview') {
-            cont.innerHTML = '<div class="usr-kv-grid">'
+            var methodReadable = u.last_login_method === 'Staff QR and PIN' ? 'QR and PIN'
+                : (u.last_login_method === 'Username and Password' ? 'Username and Password' : 'Never signed in');
+            var ovHtml = '<div class="usr-kv-grid">'
                 + kv('Staff Name', u.full_name)
                 + kv('Employee Code', u.employee_code)
                 + kv('Designation', u.designation)
                 + kv('Username', u.username)
-                + kv('Account Status', u.is_locked ? 'Locked' : u.account_status)
-                + kv('Staff Status', u.staff_is_active ? 'Active' : 'Inactive')
+                + kvHtml('Account Status', statusBadge(u.is_locked ? 'LOCKED' : u.account_status))
+                + kvHtml('Staff Status', statusBadge(u.staff_is_active ? 'ACTIVE' : 'DEACTIVATED').replace('Deactivated', 'Inactive'))
                 + kv('Account Created Date', u.created_at_ist)
-                + kv('Last Successful Login', u.last_login_ist)
-                + kv('Last Login Method', u.last_login_method)
-                + kv('Password Change Required', u.must_change_password ? 'Yes' : 'No')
-                + kv('Account Lock Expiry', u.locked_until_ist)
+                + kv('Last Successful Login', u.last_login_ist || 'Never signed in')
+                + kv('Last Login Method', methodReadable)
+                + kvHtml('Password Change Required', '<span class="usr-pill ' + (u.must_change_password ? 'usr-pill-warn' : 'usr-pill-slate') + '">' + (u.must_change_password ? 'Yes' : 'No') + '</span>')
+                + (u.is_locked ? kv('Account Lock Expiry', u.locked_until_ist) : '')
                 + '</div>'
                 + '<div class="usr-qr-actions">'
                 +   '<button type="button" class="usr-btn usr-btn-sm" data-open-reset="' + esc(u.user_id) + '" data-name="' + esc(u.full_name) + '" data-username="' + esc(u.username) + '">Reset Password</button>'
                 + '</div>';
+            cont.innerHTML = ovHtml;
         } else if (activeTab === 'qr') {
             if (!qr.eligible) {
                 cont.innerHTML = '<div class="usr-tab-empty">QR login is unavailable for this account role.</div>';
             } else {
+                var qDisplayStatus = qr.is_pin_locked ? 'LOCKED' : qr.credential_status;
                 var qhtml = '<div class="usr-kv-grid">'
-                    + kv('QR Credential Status', qr.credential_status)
-                    + kv('PIN Setup Status', qr.has_pin ? 'Configured' : 'Pending Setup')
+                    + kvHtml('QR Credential Status', statusBadge(qDisplayStatus))
+                    + kvHtml('PIN Setup Status', '<span class="usr-pill ' + (qr.has_pin ? 'usr-pill-active' : 'usr-pill-warn') + '">' + (qr.has_pin ? 'Configured' : 'PIN Setup Pending') + '</span>')
                     + kv('QR Issued Date', qr.issued_at_ist)
                     + kv('Last Successful QR Sign-In', qr.last_used_ist)
                     + kv('Failed PIN Attempts', String(qr.failed_pin_attempts))
                     + kv('PIN Lock Status', qr.is_pin_locked ? ('Locked until ' + qr.locked_until_ist) : 'Not Locked')
                     + '</div><div class="usr-qr-actions">';
-                if (qr.has_valid_print) {
-                    qhtml += '<a class="usr-btn usr-btn-sm usr-btn-primary" href="' + esc(printUrl + '?user_id=' + u.user_id) + '" target="_blank" rel="noopener">Print Newly Issued QR Card</a>';
-                }
                 if (qr.credential_status === 'NOT_ISSUED' || qr.credential_status === 'REVOKED') {
                     qhtml += qrPostBtn('qr_generate', u.user_id, 'Generate & Enable Staff QR', 'usr-btn-primary');
                 } else {
-                    qhtml += '<button type="button" class="usr-btn usr-btn-sm usr-btn-primary" data-qr-confirm="qr_replace" data-uid="' + esc(u.user_id) + '">Replace / Reissue QR</button>';
+                    if (qr.has_valid_print) {
+                        qhtml += '<a class="usr-btn usr-btn-sm usr-btn-primary" href="' + esc(printUrl + '?user_id=' + u.user_id) + '" target="_blank" rel="noopener">Print QR Card</a>';
+                    }
+                    qhtml += '<button type="button" class="usr-btn usr-btn-sm" data-qr-confirm="qr_replace" data-uid="' + esc(u.user_id) + '">Reissue QR</button>';
+                    qhtml += '<div class="usr-qr-menu-wrap">'
+                        + '<button type="button" class="usr-btn usr-btn-sm usr-qr-more-btn" aria-haspopup="menu" aria-expanded="false">More Actions &#9662;</button>'
+                        + '<div class="usr-qr-menu" role="menu" hidden>';
                     if (qr.credential_status === 'DISABLED') {
-                        qhtml += qrPostBtn('qr_enable', u.user_id, 'Enable QR', '');
+                        qhtml += qrMenuPost('qr_enable', u.user_id, 'Enable QR', 'is-success');
                     } else {
-                        qhtml += '<button type="button" class="usr-btn usr-btn-sm" data-qr-confirm="qr_disable" data-uid="' + esc(u.user_id) + '">Temporarily Disable QR</button>';
+                        qhtml += '<button type="button" role="menuitem" class="usr-menu-item" data-qr-confirm="qr_disable" data-uid="' + esc(u.user_id) + '">Temporarily Disable QR</button>';
                     }
                     if (qr.has_pin) {
-                        qhtml += '<button type="button" class="usr-btn usr-btn-sm" data-qr-confirm="qr_reset_pin" data-uid="' + esc(u.user_id) + '">Reset PIN Enrolment</button>';
+                        qhtml += '<button type="button" role="menuitem" class="usr-menu-item" data-qr-confirm="qr_reset_pin" data-uid="' + esc(u.user_id) + '">Reset PIN Enrolment</button>';
                     }
                     if (qr.is_pin_locked || qr.failed_pin_attempts > 0) {
-                        qhtml += qrPostBtn('qr_unlock', u.user_id, 'Unlock PIN', '');
+                        qhtml += qrMenuPost('qr_unlock', u.user_id, 'Unlock PIN', '');
                     }
-                    qhtml += '<button type="button" class="usr-btn usr-btn-sm usr-btn-danger-outline" data-qr-confirm="qr_revoke" data-uid="' + esc(u.user_id) + '">Revoke QR</button>';
+                    qhtml += '<button type="button" role="menuitem" class="usr-menu-item is-danger" data-qr-confirm="qr_revoke" data-uid="' + esc(u.user_id) + '">Revoke QR</button>';
+                    qhtml += '</div></div>';
                 }
                 qhtml += '</div>';
                 if (qr.credential_status === 'PENDING_PIN_SETUP') {
-                    qhtml += '<div class="usr-info-box" style="margin-top:12px;">The staff member can activate this QR using their existing account password and a new secret PIN.</div>';
+                    qhtml += '<div class="usr-qr-info" role="note">'
+                        + '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M12 10.5V16M12 7.5V8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+                        + '<span>The staff member can scan this QR code and use their account password to set a secret PIN.</span></div>';
                 }
                 cont.innerHTML = qhtml;
             }
@@ -528,6 +604,29 @@
             + '<button type="submit" class="usr-btn usr-btn-sm ' + esc(cls) + '">' + esc(label) + '</button></form>';
     }
 
+    function qrMenuPost(action, uid, label, cls) {
+        return '<form method="post" action="/admin/users/index.php" style="margin:0;">'
+            + '<input type="hidden" name="csrf_token" value="' + esc(csrfToken) + '">'
+            + '<input type="hidden" name="action" value="' + esc(action) + '">'
+            + '<input type="hidden" name="user_id" value="' + esc(uid) + '">'
+            + '<button type="submit" role="menuitem" class="usr-menu-item ' + esc(cls) + '">' + esc(label) + '</button></form>';
+    }
+
+    document.addEventListener('click', function (ev) {
+        var qm = ev.target.closest('.usr-qr-more-btn');
+        if (qm) {
+            var menu = qm.closest('.usr-qr-menu-wrap').querySelector('.usr-qr-menu');
+            var wasHidden = menu.hidden;
+            document.querySelectorAll('.usr-qr-menu').forEach(function (m) { m.hidden = true; });
+            menu.hidden = !wasHidden;
+            qm.setAttribute('aria-expanded', wasHidden ? 'true' : 'false');
+            return;
+        }
+        if (!ev.target.closest('.usr-qr-menu')) {
+            document.querySelectorAll('.usr-qr-menu').forEach(function (m) { m.hidden = true; });
+        }
+    });
+
     function loadLoginHistory(container, userId, page) {
         container.innerHTML = '<div class="usr-loading">Loading login history...</div>';
         fetch(apiUrl + '?action=login_history&user_id=' + encodeURIComponent(userId) + '&page=' + encodeURIComponent(page), { credentials: 'same-origin' })
@@ -544,7 +643,7 @@
                 }
                 var h = '<div style="overflow-x:auto;"><table class="usr-sub-table"><thead><tr><th>Date &amp; Time (IST)</th><th>Authentication Method</th><th>Result</th></tr></thead><tbody>';
                 items.forEach(function (ev) {
-                    h += '<tr><td class="mono">' + esc(ev.occurred_at_ist) + '</td><td>' + esc(ev.method_label) + '</td><td>' + esc(ev.outcome) + '</td></tr>';
+                    h += '<tr><td class="mono">' + esc(ev.occurred_at_ist) + '</td><td>' + esc(ev.method_label) + '</td><td>' + statusBadge(ev.outcome) + '</td></tr>';
                 });
                 h += '</tbody></table></div>';
                 container.innerHTML = h;

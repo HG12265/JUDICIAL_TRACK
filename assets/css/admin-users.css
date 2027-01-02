@@ -29,6 +29,9 @@
 }
 
 body.usr-lock { overflow: hidden; }
+/* Guarantee HTML [hidden] always beats flex/inline-flex component display rules */
+.usr-root [hidden],
+.usr-backdrop [hidden] { display: none !important; }
 .usr-root { display: flex; flex-direction: column; gap: 18px; color: var(--usr-text); max-width: 100%; overflow-x: hidden; }
 
 /* Header */
@@ -118,6 +121,7 @@ body.usr-lock { overflow: hidden; }
 .usr-pill-active { background: var(--usr-success-bg); color: var(--usr-success); }
 .usr-pill-warn { background: var(--usr-warn-bg); color: var(--usr-warn); }
 .usr-pill-info { background: var(--usr-info-bg); color: var(--usr-info); }
+.usr-pill-danger { background: var(--usr-danger-bg); color: var(--usr-danger); }
 .usr-pill-slate { background: #F1F5F9; color: #475569; }
 
 /* Actions & Menus */
@@ -205,7 +209,11 @@ body.usr-lock { overflow: hidden; }
 .usr-kv { padding: 10px 12px; border-radius: 9px; border: 1px solid var(--usr-border); background: #FFFFFF; }
 .usr-kv-k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--usr-muted); }
 .usr-kv-v { font-size: 13.5px; font-weight: 600; color: var(--usr-navy); margin-top: 3px; word-break: break-word; }
-.usr-qr-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.usr-qr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.usr-qr-info { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: var(--usr-info-bg); border: 1px solid #BFDBFE; color: #1E3A8A; font-size: 13px; line-height: 1.45; }
+.usr-qr-info svg { flex-shrink: 0; margin-top: 1px; color: var(--usr-info); }
+.usr-qr-menu-wrap { position: relative; }
+.usr-qr-menu { position: absolute; left: 0; top: calc(100% + 4px); min-width: 220px; background: var(--usr-surface); border: 1px solid var(--usr-border-strong); border-radius: 10px; box-shadow: var(--usr-shadow-md); padding: 5px; z-index: 40; }
 .usr-sub-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .usr-sub-table th { text-align: left; padding: 8px 10px; font-size: 11px; text-transform: uppercase; color: var(--usr-muted); background: #F8FAFC; border-bottom: 1px solid var(--usr-border); }
 .usr-sub-table td { padding: 9px 10px; border-bottom: 1px solid var(--usr-border); }
