@@ -522,9 +522,15 @@ final class OrganisationService
             }
 
             if ($active && !(bool) $before['is_active']) {
-                $activeCourts = (int) $pdo->query('SELECT COUNT(*) FROM courts WHERE is_active = TRUE')->fetchColumn();
-                if ($activeCourts >= self::MAX_COURTS) {
-                    throw new RuntimeException(sprintf('Maximum active court limit (%d) reached.', self::MAX_COURTS));
+                $parentSec = self::getSection($pdo, (int) $before['section_id']);
+                if ($parentSec === null || !(bool) $parentSec['is_active']) {
+                    throw new RuntimeException('Cannot activate work table while its parent section is inactive.');
+                }
+                if ($parentSec['scope_level'] === 'COURT' && $parentSec['court_id'] !== null) {
+                    $parentCourt = self::getCourt($pdo, (int) $parentSec['court_id']);
+                    if ($parentCourt === null || !(bool) $parentCourt['is_active']) {
+                        throw new RuntimeException('Cannot activate work table while its parent court is inactive.');
+                    }
                 }
             }
 
@@ -1137,9 +1143,15 @@ final class OrganisationService
             }
 
             if ($active && !(bool) $before['is_active']) {
-                $activeCourts = (int) $pdo->query('SELECT COUNT(*) FROM courts WHERE is_active = TRUE')->fetchColumn();
-                if ($activeCourts >= self::MAX_COURTS) {
-                    throw new RuntimeException(sprintf('Maximum active court limit (%d) reached.', self::MAX_COURTS));
+                $parentSec = self::getSection($pdo, (int) $before['section_id']);
+                if ($parentSec === null || !(bool) $parentSec['is_active']) {
+                    throw new RuntimeException('Cannot activate work table while its parent section is inactive.');
+                }
+                if ($parentSec['scope_level'] === 'COURT' && $parentSec['court_id'] !== null) {
+                    $parentCourt = self::getCourt($pdo, (int) $parentSec['court_id']);
+                    if ($parentCourt === null || !(bool) $parentCourt['is_active']) {
+                        throw new RuntimeException('Cannot activate work table while its parent court is inactive.');
+                    }
                 }
             }
 
@@ -1261,6 +1273,8 @@ final class OrganisationService
 
         $pdo->beginTransaction();
         try {
+            $pdo->exec('LOCK TABLE section_tables IN SHARE ROW EXCLUSIVE MODE');
+
             $section = self::getSection($pdo, $sectionId);
             if ($section === null) {
                 throw new RuntimeException('Selected section does not exist.');
@@ -1273,6 +1287,13 @@ final class OrganisationService
             } else {
                 if ($courtId === null || (int) $section['court_id'] !== $courtId) {
                     throw new RuntimeException('Selected section does not belong to the selected court.');
+                }
+                if (!(bool) $section['is_active']) {
+                    throw new RuntimeException('Cannot create a work table under an inactive section.');
+                }
+                $court = self::getCourt($pdo, $courtId);
+                if ($court === null || !(bool) $court['is_active']) {
+                    throw new RuntimeException('Cannot create a work table under an inactive court.');
                 }
             }
 
@@ -1388,9 +1409,15 @@ final class OrganisationService
             }
 
             if ($active && !(bool) $before['is_active']) {
-                $activeCourts = (int) $pdo->query('SELECT COUNT(*) FROM courts WHERE is_active = TRUE')->fetchColumn();
-                if ($activeCourts >= self::MAX_COURTS) {
-                    throw new RuntimeException(sprintf('Maximum active court limit (%d) reached.', self::MAX_COURTS));
+                $parentSec = self::getSection($pdo, (int) $before['section_id']);
+                if ($parentSec === null || !(bool) $parentSec['is_active']) {
+                    throw new RuntimeException('Cannot activate work table while its parent section is inactive.');
+                }
+                if ($parentSec['scope_level'] === 'COURT' && $parentSec['court_id'] !== null) {
+                    $parentCourt = self::getCourt($pdo, (int) $parentSec['court_id']);
+                    if ($parentCourt === null || !(bool) $parentCourt['is_active']) {
+                        throw new RuntimeException('Cannot activate work table while its parent court is inactive.');
+                    }
                 }
             }
 
@@ -1463,6 +1490,374 @@ final class OrganisationService
         );
         $stmt->execute($params);
         return $stmt->fetchAll();
+    }
+
+    /**
+     * Authoritative Work Table statistics (UI Phase 06).
+     * Excludes direct section custody (logical location) and District Common Filing.
+     * Ensures: total_tables = active_tables + inactive_tables; unassigned_tables ⊆ active_tables.
+     *
+     * @return array{total_tables: int, active_tables: int, inactive_tables: int, unassigned_tables: int}
+     */
+    public static function getTableStats(PDO $pdo, ?int $courtId = null, ?int $sectionId = null): array
+    {
+        $where = ["s.scope_level = 'COURT'"];
+        $params = [];
+
+        if ($courtId !== null && $courtId > 0) {
+            $where[] = 'st.court_id = :cid';
+            $params[':cid'] = $courtId;
+        }
+        if ($sectionId !== null && $sectionId > 0) {
+            $where[] = 'st.section_id = :sid';
+            $params[':sid'] = $sectionId;
+        }
+
+        $whereSql = 'WHERE ' . implode(' AND ', $where);
+        $stmt = $pdo->prepare(
+            "SELECT
+                COUNT(*)::INT AS total_tables,
+                COUNT(*) FILTER (WHERE st.is_active = TRUE)::INT AS active_tables,
+                COUNT(*) FILTER (WHERE st.is_active = FALSE)::INT AS inactive_tables,
+                COUNT(*) FILTER (
+                    WHERE st.is_active = TRUE
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM user_assignments ua
+                          JOIN users u ON u.user_id = ua.user_id
+                          JOIN staff sf ON sf.staff_id = u.staff_id
+                          WHERE ua.table_id = st.table_id
+                            AND ua.is_active = TRUE
+                            AND (ua.effective_until IS NULL OR ua.effective_until > NOW())
+                            AND u.account_status = 'ACTIVE'
+                            AND sf.is_active = TRUE
+                      )
+                )::INT AS unassigned_tables
+             FROM section_tables st
+             JOIN sections s ON s.section_id = st.section_id
+             {$whereSql}"
+        );
+        $stmt->execute($params);
+        $row = $stmt->fetch() ?: [];
+
+        return [
+            'total_tables'      => (int) ($row['total_tables'] ?? 0),
+            'active_tables'     => (int) ($row['active_tables'] ?? 0),
+            'inactive_tables'   => (int) ($row['inactive_tables'] ?? 0),
+            'unassigned_tables' => (int) ($row['unassigned_tables'] ?? 0),
+        ];
+    }
+
+    /**
+     * Paginated, filterable, sortable Physical Work Table Directory (UI Phase 06).
+     * Uses independent correlated subqueries to prevent Cartesian count multiplication.
+     *
+     * @return array{
+     *   items: array<int, array<string, mixed>>,
+     *   total: int,
+     *   page: int,
+     *   page_size: int,
+     *   total_pages: int,
+     *   sort: string
+     * }
+     */
+    public static function listTablesDirectory(
+        PDO $pdo,
+        ?int $courtId = null,
+        ?int $sectionId = null,
+        string $search = '',
+        string $status = '',
+        string $assignment = '',
+        string $sort = 'name_asc',
+        int $page = 1,
+        int $pageSize = 10
+    ): array {
+        $allowedSort = [
+            'name_asc'    => 'LOWER(st.table_name) ASC, LOWER(st.table_code) ASC',
+            'name_desc'   => 'LOWER(st.table_name) DESC, LOWER(st.table_code) DESC',
+            'court_asc'   => 'COALESCE(c.display_order, 999) ASC, LOWER(c.court_name) ASC, LOWER(s.section_name) ASC, LOWER(st.table_name) ASC',
+            'section_asc' => 'LOWER(s.section_name) ASC, LOWER(st.table_name) ASC',
+            'code_asc'    => 'LOWER(st.table_code) ASC',
+        ];
+        if (!array_key_exists($sort, $allowedSort)) {
+            $sort = 'name_asc';
+        }
+        $orderSql = $allowedSort[$sort];
+
+        $allowedPageSizes = [10, 25, 50, 100];
+        if (!in_array($pageSize, $allowedPageSizes, true)) {
+            $pageSize = 10;
+        }
+        $page = max(1, $page);
+
+        $where = ["s.scope_level = 'COURT'"];
+        $params = [];
+
+        if ($courtId !== null && $courtId > 0) {
+            $where[] = 'st.court_id = :cid';
+            $params[':cid'] = $courtId;
+        }
+        if ($sectionId !== null && $sectionId > 0) {
+            $where[] = 'st.section_id = :sid';
+            $params[':sid'] = $sectionId;
+        }
+        $searchTrim = trim($search);
+        if ($searchTrim !== '') {
+            $where[] = '(LOWER(st.table_name) LIKE LOWER(:q) OR LOWER(st.table_code) LIKE LOWER(:q))';
+            $params[':q'] = '%' . $searchTrim . '%';
+        }
+        if ($status === 'active') {
+            $where[] = 'st.is_active = TRUE';
+        } elseif ($status === 'inactive') {
+            $where[] = 'st.is_active = FALSE';
+        }
+
+        $assignedExistsSql = "EXISTS (
+            SELECT 1
+            FROM user_assignments ua
+            JOIN users u ON u.user_id = ua.user_id
+            JOIN staff sf ON sf.staff_id = u.staff_id
+            WHERE ua.table_id = st.table_id
+              AND ua.is_active = TRUE
+              AND (ua.effective_until IS NULL OR ua.effective_until > NOW())
+              AND u.account_status = 'ACTIVE'
+              AND sf.is_active = TRUE
+        )";
+        if ($assignment === 'assigned') {
+            $where[] = $assignedExistsSql;
+        } elseif ($assignment === 'unassigned') {
+            $where[] = 'NOT ' . $assignedExistsSql;
+        }
+
+        $whereSql = 'WHERE ' . implode(' AND ', $where);
+
+        $cntStmt = $pdo->prepare(
+            "SELECT COUNT(*)::INT
+             FROM section_tables st
+             JOIN sections s ON s.section_id = st.section_id
+             {$whereSql}"
+        );
+        $cntStmt->execute($params);
+        $total = (int) $cntStmt->fetchColumn();
+        $totalPages = max(1, (int) ceil($total / $pageSize));
+        if ($page > $totalPages) {
+            $page = $totalPages;
+        }
+        $offset = ($page - 1) * $pageSize;
+
+        $sql = "SELECT
+                    st.table_id, st.section_id, st.court_id, st.table_code, st.table_name,
+                    st.is_active, st.created_at, st.updated_at,
+                    s.section_code, s.section_name, s.scope_level,
+                    styp.type_name AS section_type_name,
+                    c.court_code, c.court_name,
+                    (SELECT COUNT(DISTINCT ua.user_id)::INT
+                     FROM user_assignments ua
+                     JOIN users u ON u.user_id = ua.user_id
+                     JOIN staff sf ON sf.staff_id = u.staff_id
+                     WHERE ua.table_id = st.table_id
+                       AND ua.is_active = TRUE
+                       AND (ua.effective_until IS NULL OR ua.effective_until > NOW())
+                       AND u.account_status = 'ACTIVE'
+                       AND sf.is_active = TRUE
+                    ) AS assigned_staff_count,
+                    (SELECT COUNT(DISTINCT cb.bundle_id)::INT
+                     FROM case_bundles cb
+                     WHERE cb.current_table_id = st.table_id
+                       AND cb.current_movement_status NOT IN ('IN_TRANSIT', 'DISPATCHED_EXTERNAL')
+                    ) AS bundle_count,
+                    (SELECT COUNT(DISTINCT d.document_id)::INT
+                     FROM documents d
+                     WHERE d.current_table_id = st.table_id
+                       AND d.physical_presence_status IN ('DETACHED_AT_SECTION', 'RETURNED_PENDING_REINSERTION')
+                       AND d.current_movement_status <> 'IN_TRANSIT'
+                    ) AS separate_doc_count
+                FROM section_tables st
+                JOIN sections s ON s.section_id = st.section_id
+                JOIN section_types styp ON styp.section_type_id = s.section_type_id
+                LEFT JOIN courts c ON c.court_id = st.court_id
+                {$whereSql}
+                ORDER BY {$orderSql}
+                LIMIT :lim OFFSET :off";
+
+        $stmt = $pdo->prepare($sql);
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->bindValue(':lim', $pageSize, PDO::PARAM_INT);
+        $stmt->bindValue(':off', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return [
+            'items'       => $stmt->fetchAll(),
+            'total'       => $total,
+            'page'        => $page,
+            'page_size'   => $pageSize,
+            'total_pages' => $totalPages,
+            'sort'        => $sort,
+        ];
+    }
+
+    /**
+     * Automatically suggest next available table name and code inside a section.
+     * Considers all existing active and inactive records and fills numbering gaps.
+     *
+     * @return array{table_name: string, table_code: string, sequence: int}
+     */
+    public static function suggestTableIdentity(PDO $pdo, int $courtId, int $sectionId): array
+    {
+        $court = self::getCourt($pdo, $courtId);
+        if ($court === null) {
+            throw new InvalidArgumentException('Selected court does not exist.');
+        }
+        $section = self::getSection($pdo, $sectionId);
+        if ($section === null || $section['scope_level'] !== 'COURT' || (int) $section['court_id'] !== $courtId) {
+            throw new InvalidArgumentException('Selected section does not belong to the selected court.');
+        }
+
+        $stmt = $pdo->prepare(
+            'SELECT table_code, table_name FROM section_tables WHERE section_id = :sid'
+        );
+        $stmt->execute([':sid' => $sectionId]);
+        $existingCodes = [];
+        $existingNames = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $existingCodes[strtoupper((string) $row['table_code'])] = true;
+            $existingNames[strtolower(trim((string) $row['table_name']))] = true;
+        }
+
+        $prefix = strtoupper(trim((string) $section['section_code']));
+        $seq = 1;
+        while (true) {
+            $padded = str_pad((string) $seq, 2, '0', STR_PAD_LEFT);
+            $suffix = '-T' . $padded;
+            $maxPrefixLen = max(1, 50 - strlen($suffix));
+            $candidateCode = substr($prefix, 0, $maxPrefixLen) . $suffix;
+            $candidateName = 'Table ' . $padded;
+
+            if (
+                !isset($existingCodes[strtoupper($candidateCode)])
+                && !isset($existingNames[strtolower($candidateName)])
+            ) {
+                return [
+                    'table_name' => $candidateName,
+                    'table_code' => $candidateCode,
+                    'sequence'   => $seq,
+                ];
+            }
+            $seq++;
+        }
+    }
+
+    /**
+     * Authoritative read-only details payload for Work Table Details drawer (UI Phase 06).
+     * Never exposes passwords, PINs, QR tokens, or secrets.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function getTableDetailsData(PDO $pdo, int $tableId): ?array
+    {
+        $stmt = $pdo->prepare(
+            "SELECT st.*,
+                    s.section_code, s.section_name, s.scope_level, s.is_active AS section_is_active,
+                    styp.type_code AS section_type_code, styp.type_name AS section_type_name,
+                    c.court_code, c.court_name, c.is_active AS court_is_active
+             FROM section_tables st
+             JOIN sections s ON s.section_id = st.section_id
+             JOIN section_types styp ON styp.section_type_id = s.section_type_id
+             LEFT JOIN courts c ON c.court_id = st.court_id
+             WHERE st.table_id = :tid AND s.scope_level = 'COURT'
+             LIMIT 1"
+        );
+        $stmt->execute([':tid' => $tableId]);
+        $tbl = $stmt->fetch();
+        if ($tbl === false) {
+            return null;
+        }
+
+        $fmtDate = static function (?string $ts): string {
+            if ($ts === null || trim($ts) === '') {
+                return '—';
+            }
+            try {
+                return (new DateTimeImmutable($ts))->setTimezone(new DateTimeZone('Asia/Kolkata'))->format('d M Y, h:i A') . ' IST';
+            } catch (Throwable) {
+                return substr($ts, 0, 10);
+            }
+        };
+
+        $staffStmt = $pdo->prepare(
+            "SELECT sf.full_name, sf.employee_code, sf.designation,
+                    u.username, r.role_name, ua.is_active, ua.effective_from AS assigned_at
+             FROM user_assignments ua
+             JOIN users u ON u.user_id = ua.user_id
+             JOIN staff sf ON sf.staff_id = u.staff_id
+             JOIN roles r ON r.role_id = ua.role_id
+             WHERE ua.table_id = :tid
+               AND ua.is_active = TRUE
+               AND (ua.effective_until IS NULL OR ua.effective_until > NOW())
+               AND u.account_status = 'ACTIVE'
+               AND sf.is_active = TRUE
+             ORDER BY sf.full_name ASC"
+        );
+        $staffStmt->execute([':tid' => $tableId]);
+        $staffRows = [];
+        foreach ($staffStmt->fetchAll() as $sr) {
+            $staffRows[] = [
+                'full_name'       => (string) $sr['full_name'],
+                'employee_code'   => (string) $sr['employee_code'],
+                'designation'     => (string) $sr['designation'],
+                'username'        => (string) $sr['username'],
+                'role_name'       => (string) $sr['role_name'],
+                'is_active'       => (bool) $sr['is_active'],
+                'assigned_at_ist' => $fmtDate(isset($sr['assigned_at']) ? (string) $sr['assigned_at'] : null),
+            ];
+        }
+
+        $bStmt = $pdo->prepare(
+            "SELECT COUNT(DISTINCT bundle_id)::INT
+             FROM case_bundles
+             WHERE current_table_id = :tid
+               AND current_movement_status NOT IN ('IN_TRANSIT', 'DISPATCHED_EXTERNAL')"
+        );
+        $bStmt->execute([':tid' => $tableId]);
+        $bundleCount = (int) $bStmt->fetchColumn();
+
+        $dStmt = $pdo->prepare(
+            "SELECT COUNT(DISTINCT document_id)::INT
+             FROM documents
+             WHERE current_table_id = :tid
+               AND physical_presence_status IN ('DETACHED_AT_SECTION', 'RETURNED_PENDING_REINSERTION')
+               AND current_movement_status <> 'IN_TRANSIT'"
+        );
+        $dStmt->execute([':tid' => $tableId]);
+        $docCount = (int) $dStmt->fetchColumn();
+
+        return [
+            'table' => [
+                'table_id'          => (int) $tbl['table_id'],
+                'section_id'        => (int) $tbl['section_id'],
+                'court_id'          => (int) $tbl['court_id'],
+                'table_code'        => (string) $tbl['table_code'],
+                'table_name'        => (string) $tbl['table_name'],
+                'is_active'         => (bool) $tbl['is_active'],
+                'section_code'      => (string) $tbl['section_code'],
+                'section_name'      => (string) $tbl['section_name'],
+                'section_type_name' => (string) $tbl['section_type_name'],
+                'section_is_active' => (bool) $tbl['section_is_active'],
+                'court_code'        => (string) ($tbl['court_code'] ?? ''),
+                'court_name'        => (string) ($tbl['court_name'] ?? ''),
+                'court_is_active'   => (bool) ($tbl['court_is_active'] ?? true),
+                'created_at_ist'    => $fmtDate(isset($tbl['created_at']) ? (string) $tbl['created_at'] : null),
+                'updated_at_ist'    => $fmtDate(isset($tbl['updated_at']) ? (string) $tbl['updated_at'] : null),
+            ],
+            'stats' => [
+                'assigned_staff'     => count($staffRows),
+                'bundle_count'       => $bundleCount,
+                'separate_documents' => $docCount,
+            ],
+            'staff' => $staffRows,
+        ];
     }
 
     /**
