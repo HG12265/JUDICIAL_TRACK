@@ -38,6 +38,7 @@ require_once $root . '/tests/phase05/SectionManagementUiTest.php';
 require_once $root . '/tests/phase06/WorkTableManagementUiTest.php';
 require_once $root . '/tests/phase07/CommonFilingAdminUiTest.php';
 require_once $root . '/tests/phase08/StaffManagementUiTest.php';
+require_once $root . '/tests/phase09/UserAccountManagementUiTest.php';
 
 $homeRunner = new HomepageRegressionRunner($root);
 $homeExit = $homeRunner->run();
@@ -130,4 +131,8 @@ echo PHP_EOL;
 $stfUiRunner = new StaffManagementUiTestRunner($root);
 $stfUiExit = $stfUiRunner->run();
 
-exit(($homeExit === 0 && $dbExit === 0 && $p3Exit === 0 && $p4Exit === 0 && $p5Exit === 0 && $p6Exit === 0 && $p7Exit === 0 && $p8Exit === 0 && $p9Exit === 0 && $p10Exit === 0 && $p11Exit === 0 && $p12Exit === 0 && $p13Exit === 0 && $p14Exit === 0 && $p16Exit === 0 && $sqrExit === 0 && $monExit === 0 && $crtExit === 0 && $secUiExit === 0 && $tblUiExit === 0 && $cfUiExit === 0 && $stfUiExit === 0) ? 0 : 1);
+echo PHP_EOL;
+$usrUiRunner = new UserAccountManagementUiTestRunner($root);
+$usrUiExit = $usrUiRunner->run();
+
+exit(($homeExit === 0 && $dbExit === 0 && $p3Exit === 0 && $p4Exit === 0 && $p5Exit === 0 && $p6Exit === 0 && $p7Exit === 0 && $p8Exit === 0 && $p9Exit === 0 && $p10Exit === 0 && $p11Exit === 0 && $p12Exit === 0 && $p13Exit === 0 && $p14Exit === 0 && $p16Exit === 0 && $sqrExit === 0 && $monExit === 0 && $crtExit === 0 && $secUiExit === 0 && $tblUiExit === 0 && $cfUiExit === 0 && $stfUiExit === 0 && $usrUiExit === 0) ? 0 : 1);
