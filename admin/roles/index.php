@@ -34,7 +34,7 @@ AdminLayout::begin('Roles & Permissions', 'roles', $authUser, [
     ['label' => 'Roles & Permissions', 'href' => null],
 ]);
 ?>
-<link rel="stylesheet" href="/assets/css/admin-roles.css?v=10.0">
+<link rel="stylesheet" href="/assets/css/admin-roles.css?v=10.1">
 
 <div class="rls-root"
      id="rls-app"

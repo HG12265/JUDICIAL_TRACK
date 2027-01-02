@@ -31,6 +31,7 @@
 body.usr-lock { overflow: hidden; }
 /* Guarantee HTML [hidden] always beats flex/inline-flex component display rules */
 .usr-root [hidden],
+.usr-backdrop[hidden],
 .usr-backdrop [hidden] { display: none !important; }
 .usr-root { display: flex; flex-direction: column; gap: 18px; color: var(--usr-text); max-width: 100%; overflow-x: hidden; }
 

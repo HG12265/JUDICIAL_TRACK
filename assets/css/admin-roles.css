@@ -28,6 +28,7 @@
 
 body.rls-lock { overflow: hidden; }
 .rls-root [hidden],
+.rls-backdrop[hidden],
 .rls-backdrop [hidden] { display: none !important; }
 .rls-root { display: flex; flex-direction: column; gap: 20px; color: var(--rls-text); max-width: 100%; overflow-x: hidden; }
 
