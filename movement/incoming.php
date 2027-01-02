@@ -38,14 +38,13 @@ $buildPageUrl = static function (int $targetPage) use ($filters): string {
 };
 
 if (!empty($authUser['is_super_admin'])) {
-    AdminLayout::begin('Incoming Files', 'mv_incoming', $authUser, [
-        ['label' => 'Incoming Files', 'href' => null],
-    ]);
-} else {
-    WorkspaceLayout::begin('Incoming Files', 'mv_incoming', $authUser, WorkspaceNav::navForUser($authUser), [
-        ['label' => 'Incoming Files', 'href' => null],
-    ]);
+    require dirname(__DIR__) . '/admin/incoming_monitoring_view.php';
+    exit;
 }
+
+WorkspaceLayout::begin('Incoming Files', 'mv_incoming', $authUser, WorkspaceNav::navForUser($authUser), [
+    ['label' => 'Incoming Files', 'href' => null],
+]);
 ?>
 <div class="page-header">
     <div>
